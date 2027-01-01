@@ -84,7 +84,13 @@ export async function authenticateSession(req: AuthenticatedRequest, res: Respon
         if (!ok && payload?.error?.includes('duplicate key'))
           payload = { success: false, error: 'That email or reference is already registered.' };
         async function respond() {
-          if (ok && write) {
+          if (ok && write && !res.locals.replayed) {
+            if (res.locals.receipt) {
+              await client.query(
+                'INSERT INTO write_receipts(org,actor,request_id,operation,input,status,response) VALUES($1,$2,$3,$4,$5,$6,$7)',
+                [...res.locals.receipt, res.statusCode, payload],
+              );
+            }
             const entityType = req.originalUrl.split('/')[2].split('?')[0];
             const event = {
               userId: user.id,
@@ -99,7 +105,7 @@ export async function authenticateSession(req: AuthenticatedRequest, res: Respon
             await client.query('UPDATE organizations SET revision=revision+1 WHERE id=$1', [user.org]);
           }
           await finish(ok);
-          if (ok && write)
+          if (ok && write && !res.locals.replayed)
             void redis
               .publish('workspace:changed', user.org)
               .catch(() => console.error('Update not published'));

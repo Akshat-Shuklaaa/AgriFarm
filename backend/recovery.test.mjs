@@ -25,7 +25,15 @@ try {
   run(DATABASE_URL, 'transfer.mjs', 'backup', backup);
   run(RESTORE_DATABASE_URL, 'migrate.mjs');
   run(RESTORE_DATABASE_URL, 'transfer.mjs', 'restore', backup);
-  for (const table of ['records', 'record_parents', 'events', 'movements', 'organizations', 'links']) {
+  for (const table of [
+    'records',
+    'write_receipts',
+    'record_parents',
+    'events',
+    'movements',
+    'organizations',
+    'links',
+  ]) {
     const query = 'SELECT row_to_json(r)::text AS entry FROM ' + table + ' r ORDER BY 1';
     assert.deepEqual((await target.query(query)).rows, (await source.query(query)).rows);
   }

@@ -20,6 +20,7 @@ const tables = [
   'links',
   'movements',
   'events',
+  'write_receipts',
 ];
 const sequences = ['record_id', 'movements_id_seq', 'events_id_seq'];
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });

@@ -1,3 +1,4 @@
+import { protectRetry } from './middleware/retry';
 import workspaceRouter from './routes/workspace';
 import { db } from './db';
 import express from 'express';
@@ -72,6 +73,7 @@ const corsOptions: cors.CorsOptions = {
     'Content-Type',
     'Authorization',
     'X-Record-Version',
+    'Idempotency-Key',
     'X-Requested-With',
     'X-CSRF-Token',
     'Accept',
@@ -141,7 +143,13 @@ app.get('/api/revision', authenticateSession, async (req, res, next) => {
 });
 app.get('/api/updates', updates);
 app.use('/api/tasks', authenticateSession, authorizeEntity('tasks'), operations('task'));
-app.use('/api/expenses', authenticateSession, authorizeEntity('expenses'), operations('expense'));
+app.use(
+  '/api/expenses',
+  authenticateSession,
+  authorizeEntity('expenses'),
+  protectRetry,
+  operations('expense'),
+);
 app.use('/api/workspace', authenticateSession, workspaceRouter);
 app.use('/api/users', usersRouter);
 
@@ -190,8 +198,8 @@ app.use(
 
 // Commerce & Sales
 app.use('/api/customers', authenticateSession, authorizeEntity('customers'), customersRouter);
-app.use('/api/sales', authenticateSession, authorizeEntity('sales'), salesRouter);
-app.use('/api/payments', authenticateSession, authorizeEntity('payments'), paymentsRouter);
+app.use('/api/sales', authenticateSession, authorizeEntity('sales'), protectRetry, salesRouter);
+app.use('/api/payments', authenticateSession, authorizeEntity('payments'), protectRetry, paymentsRouter);
 
 // Phone Records (Handled by internal authorizeEntity checks)
 app.use('/api/phones', phonesRouter);

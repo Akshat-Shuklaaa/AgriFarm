@@ -123,7 +123,13 @@ const race = await Promise.all(
 );
 assert.deepEqual(race.map((r) => r.status).sort(), [201, 400]);
 const sale_id = (await race.find((r) => r.status === 201).json()).data.id;
-await create('payments', { sale_id, amount: 45 });
+const retryHeaders = { ...a.headers, 'Idempotency-Key': randomUUID() };
+const received = await Promise.all(
+  [1, 2].map(() => call('/payments', 201, retryHeaders, { sale_id, amount: 45 })),
+);
+assert.deepEqual(received[0].data, received[1].data);
+await call('/payments', 409, retryHeaders, { sale_id, amount: 12 });
+assert.equal((await call('/payments', 200, a.headers)).data.length, 1);
 await call('/payments', 400, a.headers, { sale_id, amount: 76 });
 await call('/sales/' + sale_id, 400, a.headers, { status: 'cancelled' }, 'PUT');
 await call('/sales', 400, a.headers, { ...sale, quantity: 1, total_amount: 2, unit: 'litres' });

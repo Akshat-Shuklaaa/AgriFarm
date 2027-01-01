@@ -39,3 +39,7 @@ GET /workspace/stock/{id} returns the most recent 50 movements. PATCH the same p
 GET /dashboard/stats returns authorized counts and aggregates. GET /updates streams refresh signals to authenticated browsers via server-sent events. GET /revision returns the workspace revision for reconciliation. GET /health checks database connectivity.
 
 Only authenticated workspace membership determines data access. Do not send an organization ID to select a workspace. The API does not use bearer JWTs or client-selected roles at signup.
+
+## Retry protection
+
+For POST /payments, /sales and /expenses and PATCH /workspace/stock/{id}, send a unique UUID in Idempotency-Key for each logical submission. Retry an uncertain result with the same key, URL and JSON body. For 24 hours a repeated successful request returns its original status and body without another write or audit event. Reusing the key with a different request returns 409. Keys are scoped to the signed-in account and organization. Refresh the record to see changes made after the original request. Apply backend/schema.sql before deploying this version.

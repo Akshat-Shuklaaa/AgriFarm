@@ -138,3 +138,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_payment_reference ON records(org,lower(tri
  WHERE kind='payment' AND trim(body->>'transaction_reference')<>'';
 CREATE INDEX IF NOT EXISTS sale_lot ON records(org,(body->>'harvest_id')) WHERE kind='sale';
 CREATE INDEX IF NOT EXISTS payment_invoice ON records(org,(body->>'sale_id')) WHERE kind='payment';
+
+-- Retry receipts live in the same transaction as the business change.
+CREATE TABLE IF NOT EXISTS write_receipts (
+ org uuid NOT NULL REFERENCES organizations, actor uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+ request_id uuid NOT NULL, operation text NOT NULL, input jsonb NOT NULL,
+ status integer NOT NULL, response jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(org,actor,request_id)
+);
+CREATE INDEX IF NOT EXISTS receipt_expiry ON write_receipts(org,created_at);
+ALTER TABLE write_receipts ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS scoped ON write_receipts;
+CREATE POLICY scoped ON write_receipts TO agrifarm_workspace
+ USING(org=nullif(current_setting('agri.org',true),'')::uuid);
+GRANT SELECT,INSERT,DELETE ON write_receipts TO agrifarm_workspace;

@@ -1,3 +1,4 @@
+import { protectRetry } from '../middleware/retry';
 import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '../db';
@@ -87,6 +88,7 @@ router.get('/stock/:id', authorizeEntity('inventory'), async (req, res, next) =>
 router.patch(
   '/stock/:id',
   authorizeEntity('inventory'),
+  protectRetry,
   validateBody(
     z.object({
       delta: z
