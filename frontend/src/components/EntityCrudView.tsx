@@ -165,7 +165,9 @@ export function EntityCrudView({
     formData.harvest_id,
     units,
   ]);
+  const submission = React.useRef<string | undefined>(undefined);
   const handleOpenCreate = () => {
+    submission.current = ['sales','expenses','payments'].includes(config.key) ? crypto.randomUUID() : undefined;
     const initial: Record<string, any> = {};
     config.fields.forEach((f) => {
       initial[f.name] =
@@ -229,7 +231,7 @@ export function EntityCrudView({
         await entityApi.update(activeItem.id, changes);
         setIsEditOpen(false);
       } else {
-        await entityApi.create(formData);
+        await entityApi.create(formData, submission.current);
         setIsCreateOpen(false);
       }
       await loadData();

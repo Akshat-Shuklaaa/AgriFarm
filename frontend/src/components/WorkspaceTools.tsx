@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/authContext';
 export function Settings() {
@@ -66,6 +66,7 @@ export function Stock({
 }) {
   const [rows, load] = useState<any[]>([]);
   const [error, warn] = useState('');
+  const retryKey = useRef<string | null>(null);
   const [busy, wait] = useState(false);
   const refresh = () =>
     api
@@ -88,7 +89,9 @@ export function Stock({
             wait(true);
             warn('');
             try {
-              const r = await api.adjust(id, Number(data.get('delta')), String(data.get('reason')));
+              retryKey.current ??= crypto.randomUUID();
+              const r = await api.adjust(id, Number(data.get('delta')), String(data.get('reason')),retryKey.current);
+              retryKey.current = null;
               form.reset();
               onChange(r.data);
               await refresh();

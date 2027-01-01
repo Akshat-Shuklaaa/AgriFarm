@@ -95,9 +95,10 @@ export function createEntityApi<T = any>(resourcePath: string) {
   return {
     getAll: (params?: QueryParams) => request<T[]>(`/${resourcePath}${buildQuery(params)}`),
     getById: (id: string | number) => request<T>(`/${resourcePath}/${id}`),
-    create: (data: Partial<T>) =>
+    create: (data: Partial<T>, retryKey?: string) =>
       request<T>(`/${resourcePath}`, {
         method: 'POST',
+        headers: retryKey ? { 'Idempotency-Key': retryKey } : {},
         body: JSON.stringify(data),
       }),
     update: (id: string | number, data: Partial<T>) =>
@@ -137,8 +138,8 @@ export const api = {
   alerts: () => request<any[]>('/workspace/alerts'),
   rename: (name: string) => request('/workspace', { method: 'PATCH', body: JSON.stringify({ name }) }),
   stock: (id: string) => request<any[]>('/workspace/stock/' + id),
-  adjust: (id: string, delta: number, reason: string) =>
-    request('/workspace/stock/' + id, { method: 'PATCH', body: JSON.stringify({ delta, reason }) }),
+  adjust: (id: string, delta: number, reason: string, retryKey: string) =>
+    request('/workspace/stock/' + id, { method: 'PATCH', headers: { 'Idempotency-Key': retryKey }, body: JSON.stringify({ delta, reason }) }),
   auth: {
     recover: (email: string) =>
       request('/auth/recover', { method: 'POST', body: JSON.stringify({ email }) }),
