@@ -1,18 +1,14 @@
 {
   "name": "agricultural-backend",
   "version": "1.0.0",
-  "description": "Express + TypeScript + ioredis backend for Agricultural Farm Management System",
+  "description": "Express + TypeScript + PostgreSQL + Redis backend for Agricultural Farm Management System",
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "seed": "tsx ../database/seed.ts",
-    "seed:dry-run": "tsx ../database/seed.ts --dry-run",
-    "bootstrap:admin": "tsx src/scripts/bootstrapAdmin.ts",
-    "seed:users": "tsx src/scripts/seedDemoUsers.ts",
-    "test:auth": "tsx src/tests/auth.test.ts"
+    "test:auth": "node workspace.test.mjs"
   },
   "dependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -22,6 +18,7 @@
     "@types/jsonwebtoken": "^9.0.6",
     "@types/morgan": "^1.9.9",
     "@types/node": "^20.14.9",
+    "@types/pg": "^8.23.1",
     "@types/uuid": "^9.0.8",
     "bcryptjs": "^2.4.3",
     "cookie-parser": "^1.4.6",
@@ -33,6 +30,7 @@
     "ioredis": "^5.4.1",
     "jsonwebtoken": "^9.0.2",
     "morgan": "^1.10.0",
+    "pg": "^8.23.1",
     "typescript": "^5.5.2",
     "uuid": "^9.0.1",
     "zod": "^3.23.8"

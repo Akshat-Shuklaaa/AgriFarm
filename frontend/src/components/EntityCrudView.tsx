@@ -1,5 +1,8 @@
 'use client';
+import { Stock } from './WorkspaceTools';
+import { allPages } from '../lib/api';
 
+import { useWorkspaceRefresh } from '../lib/useWorkspaceRefresh';
 import React, { useState, useEffect } from 'react';
 import { EntityConfig, FieldDefinition } from '../lib/entities';
 import { api } from '../lib/api';
@@ -69,7 +72,10 @@ export function EntityCrudView({
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Relational options map: { [fieldName]: Array<{ value: string, label: string }> }
-  const [relationOptions, setRelationOptions] = useState<Record<string, Array<{ value: string; label: string }>>>({});
+  const [units, setUnits] = useState<Record<string, string>>({});
+  const [relationOptions, setRelationOptions] = useState<
+    Record<string, Array<{ value: string; label: string }>>
+  >({});
 
   // Dynamic API getter for this entity key
   const entityApi = (api as any)[config.key];
@@ -79,9 +85,13 @@ export function EntityCrudView({
     loadRelations();
   }, [config.key, page, search]);
 
-  const loadData = async () => {
+  useWorkspaceRefresh(() => {
+    void loadData(true);
+    void loadRelations();
+  });
+  const loadData = async (quiet = false) => {
     if (!entityApi) return;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       const res = await entityApi.getAll({
@@ -114,11 +124,16 @@ export function EntityCrudView({
         const targetApi = (api as any)[field.relation.entity];
         if (targetApi) {
           try {
-            const res = await targetApi.getAll({ limit: 100 });
+            const res = await allPages(targetApi);
             if (res.success && Array.isArray(res.data)) {
+              if (field.name === 'harvest_id')
+                setUnits(Object.fromEntries(res.data.map((i) => [i.id, i.unit])));
               const options = res.data.map((item: any) => ({
                 value: String(item[field.relation!.valueKey] || item.id),
-                label: `${item[field.relation!.labelKey] || item.name || item.id} (ID: ${item.id})`,
+                label:
+                  field.name === 'harvest_id'
+                    ? `Lot #${item.id} · ${item.available} ${item.unit} available`
+                    : `${item[field.relation!.labelKey] || item.name || item.id} (ID: ${item.id})`,
               }));
               setRelationOptions((prev) => ({ ...prev, [field.name]: options }));
             }
@@ -130,10 +145,35 @@ export function EntityCrudView({
     }
   };
 
+  useEffect(() => {
+    if (config.key !== 'sales' || (!isCreateOpen && !isEditOpen)) return;
+    const unit = units[formData.harvest_id];
+    if (unit) setFormData((old) => ({ ...old, unit }));
+    const q = Number(formData.quantity),
+      p = Number(formData.unit_price);
+    if (q > 0 && p >= 0)
+      setFormData((old) => ({
+        ...old,
+        total_amount: (Math.round((q * p + Number.EPSILON) * 100) / 100).toFixed(2),
+      }));
+  }, [
+    config.key,
+    isCreateOpen,
+    isEditOpen,
+    formData.quantity,
+    formData.unit_price,
+    formData.harvest_id,
+    units,
+  ]);
   const handleOpenCreate = () => {
     const initial: Record<string, any> = {};
     config.fields.forEach((f) => {
-      initial[f.name] = '';
+      initial[f.name] =
+        f.name === 'reorder_level'
+          ? '10'
+          : f.type === 'date'
+            ? new Date().toLocaleDateString('sv-SE')
+            : (f.options?.[0]?.value ?? '');
     });
     setFormData(initial);
     setFormErrors({});
@@ -142,7 +182,13 @@ export function EntityCrudView({
 
   const handleOpenEdit = (item: any) => {
     setActiveItem(item);
-    setFormData({ ...item });
+    const current = { ...item };
+    for (const f of config.fields)
+      if (f.options)
+        current[f.name] =
+          f.options.find((o) => o.value.toLowerCase() === String(item[f.name]).toLowerCase())?.value ??
+          current[f.name];
+    setFormData(current);
     setFormErrors({});
     setIsEditOpen(true);
   };
@@ -175,7 +221,12 @@ export function EntityCrudView({
     setIsSubmitting(true);
     try {
       if (isEdit) {
-        await entityApi.update(activeItem.id, formData);
+        const changes = { ...formData };
+        if (config.key === 'inventory') {
+          delete changes.quantity;
+          delete changes.unit;
+        }
+        await entityApi.update(activeItem.id, changes);
         setIsEditOpen(false);
       } else {
         await entityApi.create(formData);
@@ -217,7 +268,9 @@ export function EntityCrudView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 pb-4 border-b border-[#e2eae1]">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-xl sm:text-2xl font-bold text-[#1c2720] tracking-tight">{config.pluralLabel}</h2>
+            <h2 className="text-xl sm:text-2xl font-bold text-[#1c2720] tracking-tight">
+              {config.pluralLabel}
+            </h2>
             <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-[#eef3ed] text-[#2d5a3f]">
               {total} {total === 1 ? 'Record' : 'Records'}
             </span>
@@ -277,7 +330,7 @@ export function EntityCrudView({
         {loading ? (
           <div className="p-12 text-center">
             <div className="w-8 h-8 border-2 border-[#2d5a3f]/20 border-t-[#2d5a3f] rounded-full animate-spin mx-auto mb-3" />
-            <p className="text-xs text-[#5e7063]">Fetching records from Redis...</p>
+            <p className="text-xs text-[#5e7063]">Loading records…</p>
           </div>
         ) : error ? (
           <div className="p-8 text-center text-rose-600 text-xs">
@@ -291,7 +344,8 @@ export function EntityCrudView({
             {search.trim() ? (
               <div className="mt-2 space-y-3">
                 <p>
-                  No records match &ldquo;<span className="font-semibold text-[#1c2720]">{search.trim()}</span>&rdquo;.
+                  No records match &ldquo;
+                  <span className="font-semibold text-[#1c2720]">{search.trim()}</span>&rdquo;.
                 </p>
                 <button
                   onClick={() => setSearch('')}
@@ -301,7 +355,9 @@ export function EntityCrudView({
                 </button>
               </div>
             ) : (
-              <p className="mt-1">Click &ldquo;Add {config.label}&rdquo; to register your first record</p>
+              <p className="mt-1">
+                Click &ldquo;Add {config.label}&rdquo; to register your first record
+              </p>
             )}
           </div>
         ) : (
@@ -452,6 +508,14 @@ export function EntityCrudView({
                     ) : (
                       <input
                         type={field.type}
+                        step={field.type === 'number' ? 'any' : undefined}
+                        readOnly={
+                          field.name === 'total_amount' ||
+                          (config.key === 'sales' && field.name === 'unit') ||
+                          (config.key === 'inventory' &&
+                            isEditOpen &&
+                            ['quantity', 'unit'].includes(field.name))
+                        }
                         value={formData[field.name] ?? ''}
                         onChange={(e) => setFormData({ ...formData, [field.name]: e.target.value })}
                         placeholder={field.placeholder}
@@ -482,7 +546,7 @@ export function EntityCrudView({
                 onClick={() => handleSave(isEditOpen)}
                 className="w-full sm:w-auto px-4 py-2.5 sm:py-2 bg-[#2d5a3f] text-white rounded-xl text-xs font-semibold hover:bg-[#234731] transition disabled:opacity-50 text-center"
               >
-                {isSubmitting ? 'Saving to Redis...' : isEditOpen ? 'Update Record' : 'Save Record'}
+                {isSubmitting ? 'Saving…' : isEditOpen ? 'Update Record' : 'Save Record'}
               </button>
             </div>
           </div>
@@ -491,29 +555,56 @@ export function EntityCrudView({
 
       {/* DETAIL MODAL */}
       {isDetailOpen && activeItem && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4">
+        <div className="record-detail fixed inset-0 bg-black/40 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-4 sm:p-6 shadow-xl border border-[#e2eae1] space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#e2eae1]">
               <div className="min-w-0 pr-2">
                 <span className="inline-block text-[10px] font-mono font-medium text-[#2d5a3f] bg-[#eef3ed] px-2 py-0.5 rounded truncate max-w-full">
-                  REDIS HASH: {config.key.slice(0, -1)}:{activeItem.id}
+                  Record {config.key.slice(0, -1)}:{activeItem.id}
                 </span>
                 <h3 className="text-base font-bold text-[#1c2720] mt-1 truncate">
                   {config.label} #{activeItem.id}
                 </h3>
               </div>
-              <button onClick={() => setIsDetailOpen(false)} className="p-1.5 rounded-lg text-[#5e7063] hover:bg-[#f0f4f0] shrink-0">
+              <button
+                onClick={() => setIsDetailOpen(false)}
+                className="p-1.5 rounded-lg text-[#5e7063] hover:bg-[#f0f4f0] shrink-0"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            {config.key === 'sales' && (
+              <button className="text-sm font-semibold text-emerald-800" onClick={() => window.print()}>
+                Print invoice / Save PDF
+              </button>
+            )}
+            {config.key === 'inventory' && (
+              <Stock
+                id={activeItem.id}
+                edit={canUpdate}
+                onChange={(item) => {
+                  setActiveItem(item);
+                  void loadData();
+                }}
+              />
+            )}
             <div className="divide-y divide-[#f0f4f0] text-xs">
-              {Object.entries(activeItem).map(([k, v]) => (
-                <div key={k} className="py-2.5 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1 sm:gap-4">
-                  <span className="font-medium text-[#5e7063] capitalize shrink-0">{k.replace(/_/g, ' ')}</span>
-                  <span className="text-[#1c2720] font-mono text-left sm:text-right break-words">{String(v ?? '—')}</span>
-                </div>
-              ))}
+              {Object.entries(activeItem)
+                .filter(([k]) => !k.startsWith('_'))
+                .map(([k, v]) => (
+                  <div
+                    key={k}
+                    className="py-2.5 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1 sm:gap-4"
+                  >
+                    <span className="font-medium text-[#5e7063] capitalize shrink-0">
+                      {k.replace(/_/g, ' ')}
+                    </span>
+                    <span className="text-[#1c2720] font-mono text-left sm:text-right break-words">
+                      {String(v ?? '—')}
+                    </span>
+                  </div>
+                ))}
             </div>
 
             <div className="pt-3 border-t border-[#e2eae1] flex justify-end">
@@ -539,8 +630,9 @@ export function EntityCrudView({
               <div>
                 <h3 className="text-sm font-bold text-[#1c2720]">Delete {config.label} Record?</h3>
                 <p className="text-xs text-[#5e7063] mt-1 break-words">
-                  Are you sure you want to delete <span className="font-semibold text-[#1c2720]">#{activeItem.id}</span>?
-                  This will remove the Redis hash key and clean up index sets.
+                  Are you sure you want to delete{' '}
+                  <span className="font-semibold text-[#1c2720]">#{activeItem.id}</span>? This
+                  permanently removes the record from your workspace.
                 </p>
               </div>
             </div>

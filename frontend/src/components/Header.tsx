@@ -1,7 +1,19 @@
 'use client';
+import { api } from '../lib/api';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { RefreshCw, Search, Bell, Check, Clock, ShieldCheck, X, Menu, LogOut, User as UserIcon } from 'lucide-react';
+import {
+  RefreshCw,
+  Search,
+  Bell,
+  Check,
+  Clock,
+  ShieldCheck,
+  X,
+  Menu,
+  LogOut,
+  User as UserIcon,
+} from 'lucide-react';
 import { useAuth, ROLE_LABELS } from '../lib/authContext';
 
 interface HeaderProps {
@@ -35,46 +47,40 @@ export function Header({
   searchPlaceholder,
 }: HeaderProps) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([
-    {
-      id: '1',
-      title: 'Harvest Lot #2101 Logged',
-      description: '2,500 kg Ponni Rice recorded with Grade A quality rating.',
-      time: '10m ago',
-      unread: true,
-      type: 'success',
-    },
-    {
-      id: '2',
-      title: 'Payment Settlement Received',
-      description: '₹17,500 credited via UPI for Sale Invoice #2201.',
-      time: '1h ago',
-      unread: true,
-      type: 'success',
-    },
-    {
-      id: '3',
-      title: 'Soil Test Analyzed',
-      description: 'North Field pH 6.5, Nitrogen & Potassium optimal.',
-      time: '2h ago',
-      unread: false,
-      type: 'info',
-    },
-    {
-      id: '4',
-      title: 'Redis In-Memory Persistence Active',
-      description: 'AOF and RDB background snapshots synchronized.',
-      time: '3h ago',
-      unread: false,
-      type: 'info',
-    },
-  ]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
   const { user, logout } = useAuth();
   const [profileOpen, setProfileOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    let closed = false;
+    const load = async () => {
+      if (document.hidden) return;
+      try {
+        const res = await api.alerts();
+        if (!closed)
+          setNotifications((old) =>
+            res.data.map((item) => ({
+              ...item,
+              type: 'warning',
+              time: 'Current',
+              unread:
+                old.find((o) => o.id === item.id && o.description === item.description)?.unread ?? true,
+            })),
+          );
+      } catch {
+        if (!closed) setNotifications([]);
+      }
+    };
+    void load();
+    const id = setInterval(load, 30000);
+    return () => {
+      closed = true;
+      clearInterval(id);
+    };
+  }, [user?.id]);
   // Close dropdowns on outside click
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -150,17 +156,7 @@ export function Header({
               </button>
             )}
           </div>
-        ) : (
-          <div className="relative hidden md:block opacity-60">
-            <Search className="w-3.5 h-3.5 text-[#87986a] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              disabled
-              placeholder="Select an entity to search..."
-              className="pl-8 pr-3 py-1.5 text-xs bg-[#f2f5f1] border border-[#e0e7df] rounded-lg cursor-not-allowed w-40 lg:w-56 text-[#5e7063] placeholder-[#87986a]"
-            />
-          </div>
-        )}
+        ) : null}
 
         {/* Refresh Button */}
         {onRefresh && (
@@ -168,7 +164,7 @@ export function Header({
             onClick={onRefresh}
             disabled={isRefreshing}
             className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-[#e2eae1] bg-white text-xs font-medium text-[#2d5a3f] hover:bg-[#f0f4f0] transition-colors disabled:opacity-50"
-            title="Refresh current data from Redis"
+            title="Refresh workspace data"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">Sync</span>
@@ -240,12 +236,8 @@ export function Header({
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-1">
-                          <h4 className="text-xs font-semibold text-[#1c2720] truncate">
-                            {item.title}
-                          </h4>
-                          <span className="text-[10px] text-[#5e7063] shrink-0">
-                            {item.time}
-                          </span>
+                          <h4 className="text-xs font-semibold text-[#1c2720] truncate">{item.title}</h4>
+                          <span className="text-[10px] text-[#5e7063] shrink-0">{item.time}</span>
                         </div>
                         <p className="text-[11px] text-[#5e7063] mt-0.5 leading-relaxed">
                           {item.description}
@@ -265,9 +257,7 @@ export function Header({
               </div>
 
               <div className="p-2.5 bg-[#f7f9f6] border-t border-[#e0e7df] text-center">
-                <span className="text-[10px] text-[#5e7063] font-medium">
-                  Redis Event Logs Synchronized
-                </span>
+                <span className="text-[10px] text-[#5e7063] font-medium">Workspace notifications</span>
               </div>
             </div>
           )}

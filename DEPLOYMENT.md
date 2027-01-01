@@ -1,92 +1,49 @@
-# Production Deployment Guide
+# AgriFarm deployment
 
-This guide details the exact production deployment steps for the **Agricultural Farm Management System** across:
-- **Frontend:** Vercel
-- **Backend:** Render (or Railway / AWS / DigitalOcean)
-- **Database:** Redis Cloud (Managed Redis)
+Use the production Compose file on a Linux host with Docker Compose v2. It serves one HTTPS site through Caddy. It expects an external PostgreSQL database, an isolated Redis instance and a verified Resend sender. Only the proxy publishes ports. Production and staging must have independent data stores and credentials.
 
----
+## 1. Provision infrastructure
 
-## 🗄️ Phase 1: Database Setup on Redis Cloud
+- Point the chosen domain to the host. Allow inbound TCP 80 and 443. Keep database endpoints private. Enable encrypted backups and point-in-time recovery, and set provider alerts for capacity, errors and connection saturation.
+- Provision PostgreSQL 16 or newer with a migration principal that can create roles, grant memberships and own the schema. Use a dedicated cluster or review existing cluster-wide role names. Restrict schema creation to owners. Require TLS with certificate verification.
+- Provision Redis 7 with TLS and authentication. Allow sessions, expiry, counters, scripting and channel access for workspace change notifications. Use a dedicated instance because Redis Pub/Sub channels span logical databases.
+- Verify the sender domain with Resend. Use an API key restricted to sending from that domain. Keep secrets in a protected deployment environment outside source control.
 
-1. **Sign Up / Login:** Navigate to [Redis Cloud Console](https://app.redislabs.com/).
-2. **Create a Subscription:**
-   - Choose the cloud provider (AWS, Google Cloud, or Azure) and desired region (e.g. `ap-south-1` Mumbai or closest to your users).
-   - Select the Free Tier (30MB) or a standard production plan with High Availability and automated daily snapshots.
-3. **Create Database:**
-   - Protocol: `Redis`
-   - Data Access Control: Create a secure user password.
-4. **Obtain Connection String:**
-   - Under database configuration, copy the **Public Endpoint** and **Port**.
-   - Your production `REDIS_URL` will look like:
-     ```
-     redis://default:YOUR_PASSWORD@redis-12345.c123.ap-south-1-1.ec2.redislabs.com:12345
-     ```
-5. **Initial Seeding / Verification for Production:**
-   - Test the connection safely without writing any data using dry-run mode:
-     ```bash
-     # From root or backend directory:
-     REDIS_URL="redis://default:YOUR_PASSWORD@..." npm run seed:dry-run
-     ```
-   - Run the safe idempotent seed script pointing to your Redis Cloud URL to establish schema indexes:
-     ```bash
-     # From root or backend directory:
-     REDIS_URL="redis://default:YOUR_PASSWORD@..." npm run seed
-     ```
-     *(Note: Existing keys are safely preserved and never deleted or overwritten by default).*
+## 2. Initialize PostgreSQL
 
----
+From backend run `npm ci`, then `node migrate.mjs` with DATABASE_URL set to the owner connection. Apply this before starting any API instance. For the initial login, use an interactive owner psql connection.
 
-## 🖥️ Phase 2: Backend Deployment on Render
+```sql
+ALTER ROLE agrifarm_api LOGIN NOINHERIT NOBYPASSRLS NOSUPERUSER;
+\password agrifarm_api
+```
 
-1. **Create Web Service:**
-   - Connect your GitHub repository to [Render Dashboard](https://dashboard.render.com/).
-   - Root Directory: `backend`
-   - Environment: `Node`
-   - Build Command: `npm install && npm run build`
-   - Start Command: `npm start`
-2. **Configure Environment Variables:**
-   Under **Environment** in the Render settings, add:
-   ```env
-   NODE_ENV=production
-   PORT=10000
-   REDIS_URL=redis://default:YOUR_PASSWORD@...
-   CORS_ORIGINS=https://your-agrifarm-frontend.vercel.app
-   JWT_SECRET=production_generated_high_entropy_secret_key_32_chars_minimum
-   JWT_EXPIRES_IN=1d
-   # Optional: Automatically bootstrap primary administrator on first boot if no admin exists
-   ADMIN_EMAIL=admin@yourfarmdomain.com
-   ADMIN_PASSWORD=YourStrongInitialAdminPassword123!
-   ```
-3. **Health Check Path:**
-   - Set health check path to `/api/health`.
-4. **Deploy & Initialize Administrator:**
-   - Click **Create Web Service**. Note the assigned URL, e.g., `https://agrifarm-backend.onrender.com`.
-   - On first startup, the backend automatically detects whether any administrator exists. If `ADMIN_EMAIL` and `ADMIN_PASSWORD` are defined in the environment, it initializes the primary admin account safely. Alternatively, run `npm run bootstrap:admin` via Render Shell.
+The service uses agrifarm_api for identity lookup and switches to agrifarm_workspace within authenticated transactions. The latter role has row-level policies keyed to the authenticated organization. Never grant the service login ownership, superuser or bypass privileges. Test the restricted role before accepting users. Pilot accounts created before verification was introduced need a new email link.
 
----
+## 3. Start staging
 
-## 🌐 Phase 3: Frontend Deployment on Vercel
+Copy deploy/.env.example to deploy/.env and set the bare DOMAIN, runtime DATABASE_URL, REDIS_URL, MAIL_FROM and RESEND_API_KEY. Encode special characters in database URLs. Environment variables take precedence over Compose env files, so ensure no owner URL is inherited. Avoid printing resolved secrets.
 
-1. **Import Project:**
-   - Log in to [Vercel](https://vercel.com/) and click **Add New Project**.
-   - Select your Git repository.
-   - Root Directory: Choose `frontend`.
-2. **Framework Preset:** Select `Next.js`.
-3. **Configure Environment Variables:**
-   Under **Environment Variables**, add:
-   ```env
-   NEXT_PUBLIC_API_URL=https://agrifarm-backend.onrender.com/api
-   ```
-4. **Deploy:** Click **Deploy**. Vercel will build the production Next.js app and provide an HTTPS production URL.
+```sh
+chmod 600 deploy/.env
+docker compose --env-file deploy/.env -f compose.production.yml config -q
+docker compose --env-file deploy/.env -f compose.production.yml up -d --build
+docker compose --env-file deploy/.env -f compose.production.yml ps
+```
 
----
+The API expects exactly one trusted reverse proxy. If changing the topology, configure the trust boundary accordingly. The web build calls /api on the same origin. Caddy streams /api/updates without exposing records in notifications. Monitor /api/health from outside the host. The readiness probe checks PostgreSQL and Redis. Monitor mail retries separately using the owner query below and the sender's delivery dashboard.
 
-## 📋 Production Environment Variables Checklist
+```sql
+SELECT count(*) FILTER (WHERE attempts >= 5) AS failed,
+       count(*) FILTER (WHERE mail_due < now() - interval '5 minutes') AS delayed
+FROM accounts;
+```
 
-- [x] `NEXT_PUBLIC_API_URL` uses HTTPS and points to the live backend URL.
-- [x] `REDIS_URL` uses secure credentials and is never exposed with `NEXT_PUBLIC_` prefix.
-- [x] `CORS_ORIGINS` explicitly matches the deployed Vercel domain (disallowing wildcard `*` with credentials).
-- [x] `JWT_SECRET` is at least 32 characters long and not committed to Git.
-- [x] Redis persistence (`AOF` and `RDB`) is enabled in Redis Cloud settings.
-- [x] Backend automated restart and health checks are configured to monitor `/api/health`.
+## 4. Launch checks and rollback
+
+1. Verify TLS and run signup, invitation, password recovery, role change, stock and sale tests with approved staging addresses. Confirm mail delivery and link expiry. Confirm the second browser receives updates. Do not use the local test inbox in production.
+2. Check tenant access tests, monitoring and backup restore. Review local privacy, retention and invoicing obligations. Test load against production-sized staging data. The single-host deployment is not highly available.
+3. Freeze writes during imports and schema changes. Record the image tags and database recovery point. Keep the prior service isolated for rollback. Reconcile totals after migration and before directing live traffic.
+4. On failure, stop writes, restore into an isolated database if necessary and point the matching previous application release at its compatible database. Reconcile any writes made after the recovery point before reopening.
+
+Development Compose uses a sample password and local mail file. Keep it on localhost. In environments with an HTTPS inspection proxy, the Dockerfiles accept an optional BuildKit build secret named npm_ca containing a trusted CA certificate. It is mounted only during package installation.

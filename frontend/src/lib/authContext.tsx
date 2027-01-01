@@ -6,6 +6,8 @@ import { api, setCsrfToken } from './api';
 export type Role = 'admin' | 'farm_manager' | 'inventory_manager' | 'worker';
 
 export interface User {
+  organization?: string;
+  verified_at?: string;
   id: string;
   name: string;
   email: string;
@@ -24,7 +26,10 @@ export const ROLE_LABELS: Record<Role, string> = {
 };
 
 // Frontend mirror of RBAC rules for UI display control
-export const ROLE_PERMISSIONS: Record<Role, { allowedViews: string[]; canDelete: boolean; canWriteFinance: boolean }> = {
+export const ROLE_PERMISSIONS: Record<
+  Role,
+  { allowedViews: string[]; canDelete: boolean; canWriteFinance: boolean }
+> = {
   admin: {
     allowedViews: ['*'],
     canDelete: true,
@@ -172,7 +177,10 @@ interface AuthContextType {
   loading: boolean;
   isAuthenticated: boolean;
   csrfToken: string | null;
-  login: (credentials: { email: string; password: string }) => Promise<{ success: boolean; error?: string }>;
+  login: (credentials: {
+    email: string;
+    password: string;
+  }) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   hasRole: (roles: Role | Role[]) => boolean;
@@ -254,6 +262,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!user) return false;
     if (user.role === 'admin') return true;
 
+    if (viewId === 'settings') return true;
+    if (viewId === 'expenses') return user.role === 'farm_manager';
+    if (viewId === 'tasks') return ['farm_manager', 'worker'].includes(user.role);
     // Admin views
     if (viewId === 'userManagement' || viewId === 'auditLogs' || viewId === 'settings') {
       return false;
@@ -269,6 +280,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!user) return false;
     if (user.role === 'admin') return true;
 
+    if (resource === 'tasks')
+      return user.role === 'farm_manager' || (user.role === 'worker' && action === 'read');
+    if (resource === 'expenses') return user.role === 'farm_manager' && action !== 'delete';
     const roleRules = RESOURCE_PERMISSIONS[user.role];
     if (!roleRules) return false;
 

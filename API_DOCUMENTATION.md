@@ -1,180 +1,41 @@
-# REST API Documentation
+# AgriFarm API
 
-The Agricultural Farm Management System API provides CRUD operations for all 28 domain entities, along with real-time analytics and authentication.
+All paths below use /api as the base. The API accepts JSON, returns a success boolean and data or an error, and uses the token HttpOnly cookie. Send cookies with requests. For authenticated changes include X-CSRF-Token from login or GET /auth/me. Reauthenticate after a 401. Validation failures and business rule failures normally return 400, permissions return 403, stale edits return 409 and throttling returns 429.
 
-Base URL (Local): `http://localhost:4000/api`  
-Content-Type: `application/json`
+## Account lifecycle
 
----
+| Method and path | JSON fields or result |
+|---|---|
+| POST /auth/register | name, organization, email. No role or password. Returns the same acknowledgement for a duplicate email. |
+| POST /auth/recover | email. Requests another activation, invitation or recovery link. |
+| POST /auth/redeem | token and password. A single-use link expires in 30 minutes. Passwords require at least 10 characters and at most 72 bytes. |
+| POST /auth/login | email and password. Sets a 24-hour cookie and returns user and csrfToken. |
+| GET /auth/me | Current account, organization and csrfToken |
+| POST /auth/logout | Invalidates the session |
+| POST /users | Admin invitation with name, email, role. The recipient chooses a password. |
+| GET /users | Admin list filtered by search, role or status |
+| PATCH /users/{id}/role | role from admin, farm_manager, inventory_manager or worker |
+| PATCH /users/{id}/status | status from active or inactive |
+| DELETE /users/{id} | Removes another workspace account |
+| GET /audit-logs | Admin activity history, optionally filtered by action or entityType |
+| PATCH /workspace | Admin workspace rename with name |
+| GET /workspace/alerts | Role-filtered stock, task and invoice alerts |
 
-## Standard Response Format
+## Records
 
-### Success Response
-```json
-{
-  "success": true,
-  "data": { ... },
-  "pagination": {
-    "page": 1,
-    "limit": 20,
-    "total": 45,
-    "totalPages": 3
-  }
-}
-```
+Use GET and POST on collections and GET, PUT and DELETE on individual records. List requests accept page, limit from 1 to 100, search, sortBy and sortOrder. Send the numeric _version from the fetched row as X-Record-Version on PUT to detect stale forms. Refresh on conflict. JSON field definitions are in backend/src/validation/schemas.ts and backend/src/routes/operations.ts.
 
-### Error Response
-```json
-{
-  "success": false,
-  "error": "Cannot delete farmer: associated farms exist",
-  "details": []
-}
-```
+| Group | Collections |
+|---|---|
+| Land | farmers, farms, fields, soil-tests, water-sources, irrigation |
+| Crops | crops, crop-varieties, seasons, crop-seasons, harvests |
+| Supplies | suppliers, inventory, seeds, fertilizers, pesticides |
+| Work | workers, attendance, equipment, maintenance, worker-equipment, tasks |
+| Finance | customers, sales, payments, expenses |
+| Phone numbers | phones/farmer, phones/supplier, phones/worker, phones/customer support collection GET and POST and item DELETE |
 
----
+GET /workspace/stock/{id} returns the most recent 50 movements. PATCH the same path with a signed numeric delta and reason to receive or consume stock. Negative balances are rejected. Inventory quantity and unit cannot be edited through a normal PUT. Use a separate item for a different unit.
 
-## System Endpoints
+GET /dashboard/stats returns authorized counts and aggregates. GET /updates streams refresh signals to authenticated browsers via server-sent events. GET /revision returns the workspace revision for reconciliation. GET /health checks database connectivity.
 
-### 1. Health Check
-- **Endpoint:** `GET /health`
-- **Description:** Verifies server uptime and Redis connection status.
-- **Response:**
-```json
-{
-  "success": true,
-  "data": {
-    "status": "healthy",
-    "timestamp": "2026-10-13T05:39:09.443Z",
-    "uptime": "120s",
-    "redis": {
-      "connected": true,
-      "ping": "PONG"
-    }
-  }
-}
-```
-
-### 2. Dashboard Statistics
-- **Endpoint:** `GET /dashboard/stats`
-- **Description:** Returns aggregate entity counts computed via Redis `SCARD` over index sets and calculated ledger metrics.
-- **Response:**
-```json
-{
-  "success": true,
-  "data": {
-    "entityCounts": {
-      "farmers": 1,
-      "farms": 1,
-      "fields": 1,
-      "crops": 1,
-      "crop_seasons": 1,
-      "harvests": 1,
-      "inventory_items": 1,
-      "suppliers": 1,
-      "workers": 1,
-      "equipment": 1,
-      "customers": 2,
-      "sales": 1,
-      "payments": 1
-    },
-    "summary": {
-      "totalRevenue": 17500,
-      "totalHarvestQuantity": 2500,
-      "activeFarms": 1,
-      "totalWorkers": 1,
-      "totalEquipment": 1
-    }
-  }
-}
-```
-
----
-
-## Authentication Endpoints
-
-### 1. User Login
-- **Endpoint:** `POST /api/auth/login`
-- **Body:**
-```json
-{
-  "email": "admin@agrifarm.local",
-  "password": "AdminPassword123!"
-}
-```
-- **Returns:** User profile, CSRF token, and HttpOnly session cookie (`token`).
-- **Protection:** Brute-force lockout (5 failed attempts locks account for 15 minutes).
-
-### 2. Current User Profile & CSRF Token
-- **Endpoint:** `GET /api/auth/me`
-- **Headers:** `Cookie: token=<jwt>` or `Authorization: Bearer <jwt>`
-- **Returns:** Current authenticated user object and CSRF token.
-
-### 3. CSRF Token Retrieval
-- **Endpoint:** `GET /api/auth/csrf-token`
-- **Returns:** New or active CSRF token for state-changing operations.
-
-### 4. Logout
-- **Endpoint:** `POST /api/auth/logout`
-- **Behavior:** Destroys active session in Redis, clears cookie, and records audit trail.
-
----
-
-## User Management Endpoints (Admin Only)
-
-| Endpoint | Method | Description |
-|:---|:---|:---|
-| `/api/users` | `GET` | List users with pagination, role filter, status filter, and search |
-| `/api/users` | `POST` | Create a new user with assigned role (worker by default) |
-| `/api/users/:id` | `GET` | Retrieve specific user by ID |
-| `/api/users/:id/role` | `PATCH` | Update user role (`admin`, `farm_manager`, `inventory_manager`, `worker`). Protected: cannot demote last admin |
-| `/api/users/:id/status` | `PATCH` | Update account status (`active` / `inactive`). Immediately revokes all active sessions if inactive |
-| `/api/users/:id` | `DELETE` | Permanently remove user. Protected: cannot delete only remaining admin |
-
----
-
-## Audit Logs (Admin Only)
-
-- **Endpoint:** `GET /api/audit-logs`
-- **Query Parameters:** `?page=1&limit=20&action=USER_LOGIN&entityType=farm`
-- **Description:** Returns paginated, immutable security and operational audit records stored in Redis.
-
----
-
-## Entity CRUD Endpoints (All 28 Entities)
-
-All list endpoints support:
-- `?page=1&limit=20` (Pagination)
-- `?search=query` (Case-insensitive substring search)
-- `?sortBy=name&sortOrder=asc` (Sorting)
-
-| Entity Route | Methods | Supported Query / Relational Sub-routes |
-|:---|:---|:---|
-| `/farmers` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | `GET /farmers/:id/farms` |
-| `/farms` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | `GET /farms/:id/fields` |
-| `/fields` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `farm_id` |
-| `/soil-tests` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `field_id` |
-| `/water-sources` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `farm_id` |
-| `/irrigation` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `field_id` |
-| `/crops` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `category` |
-| `/crop-varieties` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `crop_id` |
-| `/seasons` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Search by `season_name` |
-| `/crop-seasons` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `crop_id`, `farm_id` |
-| `/suppliers` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | `GET /suppliers/:id/items` |
-| `/inventory` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `category`, `supplier_id` |
-| `/seeds` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `crop_id`, `inventory_item_id` |
-| `/fertilizers` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `inventory_item_id` |
-| `/pesticides` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `inventory_item_id` |
-| `/workers` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | `GET /workers/:id/attendance` |
-| `/attendance` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `worker_id`, `date` |
-| `/equipment` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | `GET /equipment/:id/maintenance` |
-| `/maintenance` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `equipment_id` |
-| `/worker-equipment` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `worker_id`, `equipment_id` |
-| `/customers` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | `GET /customers/:id/sales` |
-| `/harvests` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `crop_season_id`, `field_id` |
-| `/sales` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | `GET /sales/:id/payments` |
-| `/payments` | `GET`, `POST`, `GET :id`, `PUT :id`, `DELETE :id` | Filtering by `sale_id`, `status` |
-| `/phones/farmer` | `GET`, `POST`, `DELETE :id` | Multi-valued phone records for Farmers |
-| `/phones/supplier` | `GET`, `POST`, `DELETE :id` | Multi-valued phone records for Suppliers |
-| `/phones/worker` | `GET`, `POST`, `DELETE :id` | Multi-valued phone records for Workers |
-| `/phones/customer` | `GET`, `POST`, `DELETE :id` | Multi-valued phone records for Customers |
+Only authenticated workspace membership determines data access. Do not send an organization ID to select a workspace. The API does not use bearer JWTs or client-selected roles at signup.

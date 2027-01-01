@@ -8,7 +8,7 @@ export function errorHandler(
   res: Response,
   next: NextFunction
 ) {
-  console.error('[Error Handler]', err);
+  console.error('[Error Handler]', err.code || err.name);
 
   if (err instanceof ZodError) {
     const errorMessages = err.errors.map((e) => `${e.path.join('.')}: ${e.message}`).join(', ');
@@ -16,7 +16,7 @@ export function errorHandler(
   }
 
   const statusCode = err.statusCode || (err.status && typeof err.status === 'number' ? err.status : 500);
-  const message = err.message || 'Internal Server Error';
+  const message = statusCode >= 500 ? 'Service unavailable' : 'Invalid request';
 
   return sendError(res, message, statusCode);
 }

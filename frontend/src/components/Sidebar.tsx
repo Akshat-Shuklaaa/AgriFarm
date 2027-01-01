@@ -126,6 +126,7 @@ export function Sidebar({
     {
       title: 'Workforce & Equipment',
       items: [
+        { id: 'tasks', label: 'Work schedule', icon: CalendarDays },
         { id: 'workers', label: 'Workers', icon: Users },
         { id: 'attendance', label: 'Attendance', icon: Clock },
         { id: 'equipment', label: 'Equipment', icon: Wrench },
@@ -138,6 +139,7 @@ export function Sidebar({
       items: [
         { id: 'customers', label: 'Customers', icon: ShoppingCart },
         { id: 'sales', label: 'Sales', icon: Receipt },
+        { id: 'expenses', label: 'Expenses', icon: Receipt },
         { id: 'payments', label: 'Payments', icon: CreditCard },
       ],
     },
@@ -146,11 +148,11 @@ export function Sidebar({
       items: [
         ...(user?.role === 'admin'
           ? [
-              { id: 'userManagement', label: 'User Directory', icon: Users },
+              { id: 'userManagement', label: 'Team & access', icon: Users },
               { id: 'auditLogs', label: 'Security Audit Logs', icon: ShieldAlert },
             ]
           : []),
-        { id: 'settings', label: 'Architecture & Keys', icon: Settings },
+        { id: 'settings', label: 'Settings', icon: Settings },
       ],
     },
   ];
@@ -164,8 +166,8 @@ export function Sidebar({
             <Wheat className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="font-semibold text-sm tracking-tight text-[#1c2720]">AgriFarm SaaS</h1>
-            <p className="text-[11px] text-[#5e7063]">Agricultural DBMS</p>
+            <h1 className="font-semibold text-sm tracking-tight text-[#1c2720]">AgriFarm</h1>
+            <p className="text-[11px] text-[#5e7063]">Farm management</p>
           </div>
         </div>
         {isMobile && (
@@ -187,10 +189,10 @@ export function Sidebar({
               redisConnected ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
             }`}
           />
-          Redis DB
+          Services
         </span>
         <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-medium bg-[#eef3ed] text-[#2d5a3f]">
-          localhost:6379
+          {redisConnected?'Online':'Offline'}
         </span>
       </div>
 

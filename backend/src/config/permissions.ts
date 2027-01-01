@@ -60,6 +60,8 @@ export type Resource =
   | 'auditLogs'
   | 'dashboard'
   | 'reports'
+  | 'expenses'
+  | 'tasks'
   | 'settings';
 
 type PermissionMatrix = {
@@ -71,6 +73,8 @@ type PermissionMatrix = {
 export const PERMISSIONS: PermissionMatrix = {
   // 1. Admin: Full, unrestricted access to all resources
   admin: {
+    tasks: ['*'],
+    expenses: ['*'],
     farmers: ['*'],
     farmerPhones: ['*'],
     farms: ['*'],
@@ -108,6 +112,8 @@ export const PERMISSIONS: PermissionMatrix = {
 
   // 2. Farm Owner / Manager: Manages land, crops, workforce, harvests, sales & payments
   farm_manager: {
+    tasks: ['*'],
+    expenses: ['read', 'create', 'update'],
     farmers: ['create', 'read', 'update'],
     farmerPhones: ['create', 'read', 'update', 'delete'],
     farms: ['create', 'read', 'update', 'delete'],
@@ -164,6 +170,7 @@ export const PERMISSIONS: PermissionMatrix = {
 
   // 4. Worker: Performs assigned field tasks and logs attendance
   worker: {
+    tasks: ['read'],
     attendance: ['create', 'read'], // Log check-in and view attendance
     workerEquipment: ['read'], // View assigned tools
     crops: ['read'],

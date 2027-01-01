@@ -1,245 +1,144 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
-import { config } from '../config';
+import { redis } from '../config/redis';
+import { context, pool } from '../db';
 import { sendError } from '../utils/response';
 import { authService, SafeUser } from '../services/authService';
-import { auditService } from '../services/auditService';
 import { Role, Resource, Action, hasPermission } from '../config/permissions';
 
-export interface AuthContext {
-  id: string;
-  name: string;
-  email: string;
-  role: Role;
-  sessionId: string;
-}
-
 export interface AuthenticatedRequest extends Request {
-  user?: AuthContext;
+  user?: SafeUser & { sessionId: string };
   fullUser?: SafeUser;
 }
 
-/**
- * Middleware: Verify active session from HttpOnly cookie or Authorization Bearer header.
- * Validates against the Redis session store to support instant revocation.
- */
-export const authenticateSession = async (
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-) => {
+// Business routes return JSON. Commit before sending success, including all
+// relationship changes and the audit entry in the same transaction.
+export async function authenticateSession(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  const token = req.cookies?.token;
+  if (!token) return sendError(res, 'Please sign in', 401);
+  const write = !['GET', 'HEAD'].includes(req.method);
   try {
-    const cookieToken = req.cookies?.token || req.cookies?.session_token;
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
-
-    const token = cookieToken || bearerToken;
-    const isCookieAuth = Boolean(cookieToken && !bearerToken);
-
-    if (!token) {
-      return sendError(res, 'Authentication required: please log in', 401);
+    const session = await authService.getSession(token);
+    if (!session) return sendError(res, 'Session expired', 401);
+    if (write && req.headers['x-csrf-token'] !== session.csrfToken)
+      return sendError(res, 'Refresh your session', 403);
+    const client = await pool.connect();
+    let finished = false;
+    async function finish(commit: boolean) {
+      if (finished) return;
+      finished = true;
+      try {
+        await client.query(commit ? 'COMMIT' : 'ROLLBACK');
+        client.release();
+      } catch (err) {
+        client.release(true);
+        throw err;
+      }
     }
-
-    // 1. Verify JWT signature
-    let decoded: any;
+    // A disconnected request may still have asynchronous handlers in flight.
+    // Destroy its connection so that those handlers cannot use another transaction.
+    res.once('close', () => {
+      if (!finished) {
+        finished = true;
+        client.release(true);
+      }
+    });
+    if (res.destroyed) {
+      client.release(true);
+      return;
+    }
     try {
-      decoded = jwt.verify(token, config.jwt.secret);
-    } catch (err: any) {
-      return sendError(res, 'Session token invalid or expired. Please sign in again.', 401);
-    }
-
-    if (!decoded.sessionId || !decoded.id) {
-      return sendError(res, 'Malformed session token', 401);
-    }
-
-    // 2. Verify session exists in Redis (for instant revocation upon logout or account deactivation)
-    const session = await authService.getSession(decoded.sessionId);
-    if (!session) {
-      // Clear invalid cookie
-      res.clearCookie('token');
-      res.clearCookie('session_token');
-      return sendError(res, 'Session has expired or was revoked. Please log in again.', 401);
-    }
-
-    // 3. Verify user account status
-    const user = await authService.getUserById(session.userId);
-    if (!user) {
-      return sendError(res, 'User account no longer exists', 401);
-    }
-
-    if (user.status === 'inactive') {
-      res.clearCookie('token');
-      res.clearCookie('session_token');
-      return sendError(res, 'Account is inactive. Please contact your system administrator.', 403);
-    }
-
-    // 4. CSRF protection on mutating HTTP methods for cookie-based browser sessions
-    const mutatingMethods = ['POST', 'PUT', 'PATCH', 'DELETE'];
-    if (isCookieAuth && mutatingMethods.includes(req.method.toUpperCase())) {
-      const csrfHeader = (req.headers['x-csrf-token'] || req.headers['x-requested-with']) as string;
-      const isValidCsrf =
-        csrfHeader === session.csrfToken ||
-        csrfHeader === 'XMLHttpRequest' ||
-        req.headers['sec-fetch-site'] === 'same-origin';
-
-      if (!isValidCsrf) {
-        return sendError(res, 'Cross-Site Request Forgery (CSRF) validation failed', 403);
+      await client.query(write ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      if (write)
+        await client.query(
+          'SELECT id FROM organizations WHERE id=(SELECT org FROM accounts WHERE id=$1) FOR UPDATE',
+          [session.userId],
+        );
+      const user = (
+        await client.query(
+          `SELECT a.id,org,a.name,email,role,status,created_at,updated_at,last_login,o.name AS organization
+    FROM accounts a JOIN organizations o ON o.id=a.org WHERE a.id=$1 AND version=$2 AND status='active' AND verified_at IS NOT NULL`,
+          [session.userId, session.version],
+        )
+      ).rows[0];
+      if (!user) {
+        await finish(false);
+        return sendError(res, 'Session revoked', 401);
       }
-    }
-
-    // Attach validated auth context
-    req.user = {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      sessionId: session.sessionId,
-    };
-    req.fullUser = user;
-
-    next();
-  } catch (error: any) {
-    console.error('[AuthMiddleware] Error:', error);
-    return sendError(res, 'Internal authentication verification error', 500);
-  }
-};
-
-/**
- * Middleware: Enforce Role-Based Access Control (RBAC) permission on a specific resource & action.
- */
-export const requirePermission = (resource: Resource, action: Action) => {
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    if (!req.user) {
-      return sendError(res, 'Authentication required', 401);
-    }
-
-    const permitted = hasPermission(req.user.role, resource, action);
-    if (!permitted) {
-      return sendError(
-        res,
-        `Forbidden: Role '${req.user.role}' lacks '${action}' permission on '${resource}'`,
-        403
-      );
-    }
-
-    next();
-  };
-};
-
-/**
- * Middleware: Restrict access to specific roles (e.g. Admin only)
- */
-export const requireRole = (allowedRoles: Role[]) => {
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    if (!req.user) {
-      return sendError(res, 'Authentication required', 401);
-    }
-
-    if (!allowedRoles.includes(req.user.role)) {
-      return sendError(
-        res,
-        `Forbidden: Insufficient privileges. Required: ${allowedRoles.join(', ')}`,
-        403
-      );
-    }
-
-    next();
-  };
-};
-
-/**
- * Optional authentication: attach user if valid token present, otherwise continue as guest.
- */
-export const optionalAuth = async (
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-) => {
-  try {
-    const token =
-      req.cookies?.token ||
-      req.cookies?.session_token ||
-      (req.headers.authorization?.startsWith('Bearer ')
-        ? req.headers.authorization.split(' ')[1]
-        : null);
-
-    if (token) {
-      const decoded = jwt.verify(token, config.jwt.secret) as any;
-      if (decoded?.sessionId) {
-        const session = await authService.getSession(decoded.sessionId);
-        if (session) {
-          const user = await authService.getUserById(session.userId);
-          if (user && user.status === 'active') {
-            req.user = {
-              id: user.id,
-              name: user.name,
-              email: user.email,
-              role: user.role,
-              sessionId: session.sessionId,
+      await client.query("SELECT set_config('agri.org',$1,true),set_config('agri.actor',$2,true)", [
+        user.org,
+        user.id,
+      ]);
+      await client.query('SET LOCAL ROLE agrifarm_workspace');
+      req.user = { ...user, sessionId: token };
+      req.fullUser = user;
+      const json = res.json.bind(res);
+      res.json = (payload) => {
+        if (finished) return res;
+        if (payload?.error === 'This record changed. Refresh before saving.') res.status(409);
+        const ok = res.statusCode < 400;
+        if (!ok && payload?.error?.includes('foreign key constraint'))
+          payload = {
+            success: false,
+            error: 'Check linked records in this workspace.',
+          };
+        if (!ok && payload?.error?.includes('duplicate key'))
+          payload = { success: false, error: 'That email or reference is already registered.' };
+        async function respond() {
+          if (ok && write) {
+            const entityType = req.originalUrl.split('/')[2].split('?')[0];
+            const event = {
+              userId: user.id,
+              username: user.name,
+              userRole: user.role,
+              action: entityType.toUpperCase() + '_' + req.method,
+              entityType,
+              entityId: req.params.id || payload.data?.id || '',
+              details: { method: req.method },
             };
-            req.fullUser = user;
+            await client.query('INSERT INTO events(org,body) VALUES($1,$2)', [user.org, event]);
+            await client.query('UPDATE organizations SET revision=revision+1 WHERE id=$1', [user.org]);
           }
+          await finish(ok);
+          if (ok && write)
+            void redis
+              .publish('workspace:changed', user.org)
+              .catch(() => console.error('Update not published'));
+          if (!res.destroyed)
+            json(res.statusCode >= 500 ? { success: false, error: 'Request failed' } : payload);
         }
-      }
+        void respond().catch(async (err) => {
+          console.error(err);
+          await finish(false).catch(console.error);
+          if (!res.destroyed) {
+            res.status(500);
+            json({ success: false, error: 'Request failed' });
+          }
+        });
+        return res;
+      };
+      context.run({ org: user.org, client, expected: req.get('X-Record-Version') }, next);
+    } catch (err) {
+      await finish(false);
+      throw err;
     }
-  } catch {
-    // Ignore invalid/expired tokens for optional auth
+  } catch (err) {
+    next(err);
   }
-  next();
-};
-
-/**
- * Route-level guard that maps HTTP method to Action and verifies role permission on the resource.
- */
-export const authorizeEntity = (resource: Resource) => {
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    let action: Action = 'read';
-    const method = req.method.toUpperCase();
-    if (method === 'POST') action = 'create';
-    else if (method === 'PUT' || method === 'PATCH') action = 'update';
-    else if (method === 'DELETE') action = 'delete';
-    else if (method === 'GET') action = 'read';
-
-    if (!req.user) {
-      return sendError(res, 'Authentication required', 401);
-    }
-
-    if (!hasPermission(req.user.role, resource, action)) {
-      return sendError(
-        res,
-        `Forbidden: Role '${req.user.role}' lacks '${action}' permission on '${resource}'`,
-        403
-      );
-    }
-
-    // Automatically record audit log on successful mutating operations
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-      res.on('finish', () => {
-        if (res.statusCode >= 200 && res.statusCode < 300 && req.user) {
-          const auditAction =
-            method === 'DELETE'
-              ? `${resource.toUpperCase()}_DELETE`
-              : method === 'POST'
-              ? `${resource.toUpperCase()}_CREATE`
-              : `${resource.toUpperCase()}_UPDATE`;
-          const entityId = req.params?.id || '';
-          auditService.log({
-            userId: req.user.id,
-            username: req.user.name,
-            userRole: req.user.role,
-            action: auditAction,
-            entityType: resource,
-            entityId,
-            details: {
-              method,
-              url: req.originalUrl,
-            },
-            ip: (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress,
-          });
-        }
-      });
-    }
-
-    next();
+}
+export const requireRole =
+  (roles: Role[]) => (req: AuthenticatedRequest, res: Response, next: NextFunction) =>
+    req.user && roles.includes(req.user.role) ? next() : sendError(res, 'Access denied', 403);
+export const authorizeEntity =
+  (resource: Resource) => (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const action: Action =
+      req.method === 'POST'
+        ? 'create'
+        : req.method === 'DELETE'
+          ? 'delete'
+          : ['PUT', 'PATCH'].includes(req.method)
+            ? 'update'
+            : 'read';
+    return req.user && hasPermission(req.user.role, resource, action)
+      ? next()
+      : sendError(res, 'Access denied', 403);
   };
-};

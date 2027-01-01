@@ -20,7 +20,7 @@ export const redis = config.redis.url
         return Math.min(times * 100, 3000);
       },
       maxRetriesPerRequest: 3,
-      tls: config.redis.url.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+      tls: config.redis.url.startsWith('rediss://') ? { rejectUnauthorized: true } : undefined,
     })
   : new Redis({
       host: config.redis.host,

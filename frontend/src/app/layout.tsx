@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Agricultural Farm Management System | AgriFarm DBMS',
-  description: 'Enterprise farm operations, crop cycle, and ledger platform backed by Redis in-memory database.',
+  title: 'Agricultural Farm Management System | AgriFarm',
+  description: 'Enterprise farm operations, crop cycle, and ledger platform.',
 };
 
 export default function RootLayout({

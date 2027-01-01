@@ -1,7 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  output: "standalone",
+  async rewrites() {
+    const internal = process.env.AGRIFARM_INTERNAL_API;
+    return internal ? [{source:'/api/:path*',destination:internal+'/api/:path*'}] : [];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

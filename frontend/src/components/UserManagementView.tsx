@@ -44,7 +44,6 @@ export function UserManagementView() {
   // Form states
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
-  const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState<Role>('worker');
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -87,7 +86,6 @@ export function UserManagementView() {
   const handleOpenCreate = () => {
     setNewName('');
     setNewEmail('');
-    setNewPassword('');
     setNewRole('worker');
     setFormError(null);
     setIsCreateOpen(true);
@@ -101,7 +99,6 @@ export function UserManagementView() {
       const res = await api.users.create({
         name: newName.trim(),
         email: newEmail.trim(),
-        password: newPassword,
         role: newRole,
       });
       if (res.success) {
@@ -233,7 +230,7 @@ export function UserManagementView() {
           className="flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 bg-[#2d5a3f] text-white rounded-xl text-xs font-semibold hover:bg-[#234731] transition shadow-sm shadow-[#2d5a3f]/20 w-full sm:w-auto shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4 shrink-0" />
-          <span>Register User</span>
+          <span>Invite teammate</span>
         </button>
       </div>
 
@@ -302,7 +299,7 @@ export function UserManagementView() {
         {loading ? (
           <div className="p-12 text-center">
             <div className="w-8 h-8 border-2 border-[#2d5a3f]/20 border-t-[#2d5a3f] rounded-full animate-spin mx-auto mb-3" />
-            <p className="text-xs text-[#5e7063]">Fetching user accounts from Redis...</p>
+            <p className="text-xs text-[#5e7063]">Loading accounts…</p>
           </div>
         ) : error ? (
           <div className="p-8 text-center text-rose-600 text-xs">
@@ -316,7 +313,13 @@ export function UserManagementView() {
             {search.trim() || roleFilter || statusFilter ? (
               <div className="mt-2 space-y-3">
                 <p>
-                  No operators match your query {search.trim() ? <>(&ldquo;<strong className="text-[#1c2720]">{search.trim()}</strong>&rdquo;)</> : null}.
+                  No operators match your query{' '}
+                  {search.trim() ? (
+                    <>
+                      (&ldquo;<strong className="text-[#1c2720]">{search.trim()}</strong>&rdquo;)
+                    </>
+                  ) : null}
+                  .
                 </p>
                 <button
                   onClick={() => {
@@ -331,7 +334,7 @@ export function UserManagementView() {
                 </button>
               </div>
             ) : (
-              <p className="mt-1">Click &ldquo;Register User&rdquo; to create the first account</p>
+              <p className="mt-1">Click &ldquo;Invite teammate&rdquo; to create the first account</p>
             )}
           </div>
         ) : (
@@ -367,7 +370,10 @@ export function UserManagementView() {
                             {initials}
                           </div>
                           <div className="min-w-0">
-                            <span className="font-semibold text-[#1c2720] block truncate">{u.name}</span>
+                            <span className="font-semibold text-[#1c2720] block truncate">
+                              {u.name}
+                              {!u.verified_at && ' · Invited'}
+                            </span>
                             <span className="font-mono text-[10px] text-[#5e7063]">ID #{u.id}</span>
                           </div>
                         </div>
@@ -376,7 +382,7 @@ export function UserManagementView() {
                       <td className="py-3 px-4">
                         <span
                           className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${getRoleBadge(
-                            u.role
+                            u.role,
                           )}`}
                         >
                           {ROLE_LABELS[u.role] || u.role}
@@ -385,9 +391,7 @@ export function UserManagementView() {
                       <td className="py-3 px-4">
                         <span
                           className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                            isActive
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-rose-100 text-rose-800'
+                            isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
                           }`}
                         >
                           <span
@@ -418,7 +422,11 @@ export function UserManagementView() {
                           }`}
                           title={isActive ? 'Deactivate Account' : 'Activate Account'}
                         >
-                          {isActive ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                          {isActive ? (
+                            <UserX className="w-3.5 h-3.5" />
+                          ) : (
+                            <UserCheck className="w-3.5 h-3.5" />
+                          )}
                         </button>
                         <button
                           onClick={() => handleOpenDeleteModal(u)}
@@ -467,8 +475,11 @@ export function UserManagementView() {
         <div className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-4 sm:p-6 shadow-xl border border-[#e2eae1] space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#e2eae1]">
-              <h3 className="text-sm font-bold text-[#1c2720]">Register New User Account</h3>
-              <button onClick={() => setIsCreateOpen(false)} className="p-1.5 rounded-lg text-[#5e7063] hover:bg-[#f0f4f0]">
+              <h3 className="text-sm font-bold text-[#1c2720]">Invite a teammate</h3>
+              <button
+                onClick={() => setIsCreateOpen(false)}
+                className="p-1.5 rounded-lg text-[#5e7063] hover:bg-[#f0f4f0]"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -505,19 +516,9 @@ export function UserManagementView() {
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="block text-xs font-semibold text-[#1c2720]">Password * (Min. 8 characters)</label>
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="••••••••"
-                  required
-                  minLength={8}
-                  className="w-full text-xs px-3 py-2 bg-[#f2f5f1] border border-[#e0e7df] rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2d5a3f]"
-                />
-              </div>
-
+              <p className="text-xs">
+                An email link lets this teammate choose a private password within 30 minutes.
+              </p>
               <div className="space-y-1">
                 <label className="block text-xs font-semibold text-[#1c2720]">Assigned Role *</label>
                 <select
@@ -548,7 +549,7 @@ export function UserManagementView() {
                   disabled={submitting}
                   className="w-full sm:w-auto px-4 py-2 bg-[#2d5a3f] text-white rounded-xl text-xs font-semibold hover:bg-[#234731] transition disabled:opacity-50"
                 >
-                  {submitting ? 'Creating User...' : 'Create Account'}
+                  {submitting ? 'Inviting…' : 'Send invitation'}
                 </button>
               </div>
             </form>
@@ -562,7 +563,10 @@ export function UserManagementView() {
           <div className="bg-white rounded-2xl max-w-md w-full p-4 sm:p-6 shadow-xl border border-[#e2eae1] space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#e2eae1]">
               <h3 className="text-sm font-bold text-[#1c2720]">Modify Role Tier</h3>
-              <button onClick={() => setIsRoleOpen(false)} className="p-1.5 rounded-lg text-[#5e7063] hover:bg-[#f0f4f0]">
+              <button
+                onClick={() => setIsRoleOpen(false)}
+                className="p-1.5 rounded-lg text-[#5e7063] hover:bg-[#f0f4f0]"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -576,7 +580,8 @@ export function UserManagementView() {
 
             <div className="space-y-3">
               <p className="text-xs text-[#5e7063]">
-                Updating access permissions for <span className="font-semibold text-[#1c2720]">{selectedUser.name}</span> (
+                Updating access permissions for{' '}
+                <span className="font-semibold text-[#1c2720]">{selectedUser.name}</span> (
                 {selectedUser.email}).
               </p>
 
@@ -642,7 +647,7 @@ export function UserManagementView() {
                 </h3>
                 <p className="text-xs text-[#5e7063] mt-1">
                   {selectedUser.status === 'active'
-                    ? `Deactivating ${selectedUser.name} will immediately invalidate all their active Redis browser sessions and block future sign-ins.`
+                    ? `Deactivating ${selectedUser.name} will immediately invalidate all their active sessions and block future sign-ins.`
                     : `Reactivating ${selectedUser.name} will restore their login access.`}
                 </p>
               </div>
@@ -676,8 +681,8 @@ export function UserManagementView() {
                 {submitting
                   ? 'Updating...'
                   : selectedUser.status === 'active'
-                  ? 'Confirm Deactivation'
-                  : 'Confirm Reactivation'}
+                    ? 'Confirm Deactivation'
+                    : 'Confirm Reactivation'}
               </button>
             </div>
           </div>
@@ -695,8 +700,9 @@ export function UserManagementView() {
               <div>
                 <h3 className="text-sm font-bold text-[#1c2720]">Permanently Delete Account?</h3>
                 <p className="text-xs text-[#5e7063] mt-1">
-                  Are you sure you want to delete <span className="font-semibold text-[#1c2720]">{selectedUser.name}</span>?
-                  This will remove the Redis record, email index, and revoke all sessions.
+                  Are you sure you want to delete{' '}
+                  <span className="font-semibold text-[#1c2720]">{selectedUser.name}</span>? This removes
+                  the account and revokes its sessions.
                 </p>
               </div>
             </div>

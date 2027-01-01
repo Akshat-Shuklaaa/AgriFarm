@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { api } from '../lib/api';
+import { api, allPages, exportCSV } from '../lib/api';
 import {
   FileText,
   Download,
@@ -24,12 +24,37 @@ export function ReportsView() {
   const [reportData, setReportData] = useState<any>(null);
 
   const allTabs = [
-    { id: 'farmers-farms', label: 'Farmers & Farms', icon: Users, show: canPerform('farmers', 'read') && canPerform('farms', 'read') },
-    { id: 'farms-fields', label: 'Farms & Fields', icon: Building2, show: canPerform('farms', 'read') && canPerform('fields', 'read') },
-    { id: 'crops-varieties', label: 'Crops & Varieties', icon: Wheat, show: canPerform('crops', 'read') && canPerform('cropVarieties', 'read') },
+    {
+      id: 'farmers-farms',
+      label: 'Farmers & Farms',
+      icon: Users,
+      show: canPerform('farmers', 'read') && canPerform('farms', 'read'),
+    },
+    {
+      id: 'farms-fields',
+      label: 'Farms & Fields',
+      icon: Building2,
+      show: canPerform('farms', 'read') && canPerform('fields', 'read'),
+    },
+    {
+      id: 'crops-varieties',
+      label: 'Crops & Varieties',
+      icon: Wheat,
+      show: canPerform('crops', 'read') && canPerform('cropVarieties', 'read'),
+    },
     { id: 'low-stock', label: 'Low Stock Alerts', icon: Package, show: canPerform('inventory', 'read') },
-    { id: 'equipment-maintenance', label: 'Equipment Upkeep', icon: Wrench, show: canPerform('equipment', 'read') && canPerform('maintenance', 'read') },
-    { id: 'sales-payments', label: 'Sales & Settlements', icon: Receipt, show: canPerform('sales', 'read') && canPerform('payments', 'read') },
+    {
+      id: 'equipment-maintenance',
+      label: 'Equipment Upkeep',
+      icon: Wrench,
+      show: canPerform('equipment', 'read') && canPerform('maintenance', 'read'),
+    },
+    {
+      id: 'sales-payments',
+      label: 'Sales & Settlements',
+      icon: Receipt,
+      show: canPerform('sales', 'read') && canPerform('payments', 'read'),
+    },
   ];
 
   const reportTabs = allTabs.filter((t) => t.show);
@@ -52,10 +77,7 @@ export function ReportsView() {
     setReportData(null);
     try {
       if (reportId === 'farmers-farms') {
-        const [farmersRes, farmsRes] = await Promise.all([
-          api.farmers.getAll({ limit: 100 }),
-          api.farms.getAll({ limit: 100 }),
-        ]);
+        const [farmersRes, farmsRes] = await Promise.all([allPages(api.farmers), allPages(api.farms)]);
         const farmers = farmersRes.data || [];
         const farms = farmsRes.data || [];
         const mapped = farmers.map((farmer: any) => ({
@@ -64,10 +86,7 @@ export function ReportsView() {
         }));
         setReportData(mapped);
       } else if (reportId === 'farms-fields') {
-        const [farmsRes, fieldsRes] = await Promise.all([
-          api.farms.getAll({ limit: 100 }),
-          api.fields.getAll({ limit: 100 }),
-        ]);
+        const [farmsRes, fieldsRes] = await Promise.all([allPages(api.farms), allPages(api.fields)]);
         const farms = farmsRes.data || [];
         const fields = fieldsRes.data || [];
         const mapped = farms.map((farm: any) => ({
@@ -77,8 +96,8 @@ export function ReportsView() {
         setReportData(mapped);
       } else if (reportId === 'crops-varieties') {
         const [cropsRes, varietiesRes] = await Promise.all([
-          api.crops.getAll({ limit: 100 }),
-          api.cropVarieties.getAll({ limit: 100 }),
+          allPages(api.crops),
+          allPages(api.cropVarieties),
         ]);
         const crops = cropsRes.data || [];
         const varieties = varietiesRes.data || [];
@@ -88,14 +107,14 @@ export function ReportsView() {
         }));
         setReportData(mapped);
       } else if (reportId === 'low-stock') {
-        const itemsRes = await api.inventory.getAll({ limit: 100 });
+        const itemsRes = await allPages(api.inventory);
         const items = itemsRes.data || [];
         // Filter or highlight stock items
         setReportData(items);
       } else if (reportId === 'equipment-maintenance') {
         const [eqRes, maintRes] = await Promise.all([
-          api.equipment.getAll({ limit: 100 }),
-          api.maintenance.getAll({ limit: 100 }),
+          allPages(api.equipment),
+          allPages(api.maintenance),
         ]);
         const equipment = eqRes.data || [];
         const maintenance = maintRes.data || [];
@@ -106,17 +125,19 @@ export function ReportsView() {
         setReportData(mapped);
       } else if (reportId === 'sales-payments') {
         const [salesRes, paymentsRes, custRes] = await Promise.all([
-          api.sales.getAll({ limit: 100 }),
-          api.payments.getAll({ limit: 100 }),
-          api.customers.getAll({ limit: 100 }),
+          allPages(api.sales),
+          allPages(api.payments),
+          allPages(api.customers),
         ]);
-        const sales = salesRes.data || [];
+        const sales = salesRes.data.filter((s) => s.status?.toLowerCase() !== 'cancelled');
         const payments = paymentsRes.data || [];
         const customers = custRes.data || [];
         const mapped = sales.map((s: any) => {
           const cust = customers.find((c: any) => String(c.id) === String(s.customer_id));
           const relatedPayments = payments.filter((p: any) => String(p.sale_id) === String(s.id));
-          const paidTotal = relatedPayments.reduce((acc: number, p: any) => acc + parseFloat(p.amount || 0), 0);
+          const paidTotal = relatedPayments
+            .filter((p) => ['completed', 'paid'].includes(p.payment_status?.toLowerCase()))
+            .reduce((acc: number, p: any) => acc + parseFloat(p.amount || 0), 0);
           return {
             ...s,
             customerName: cust ? cust.name : `Customer #${s.customer_id}`,
@@ -139,10 +160,20 @@ export function ReportsView() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 pb-4 border-b border-[#e2eae1]">
         <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-[#1c2720] tracking-tight">Agricultural Reports & Aggregations</h2>
+          <h2 className="text-xl sm:text-2xl font-bold text-[#1c2720] tracking-tight">Reports</h2>
           <p className="text-xs sm:text-sm text-[#5e7063] mt-1">
-            Real-time cross-entity aggregations computed from Redis Hashes and Sets
+            Review farm activity, stock levels and outstanding payments.
           </p>
+        </div>
+        <div className="flex gap-3 text-sm">
+          <button onClick={() => window.print()}>Print / PDF</button>
+          <button
+            disabled={!reportData?.length}
+            className="rounded-xl px-4 py-2 bg-[#174d3a] text-white disabled:opacity-50"
+            onClick={() => exportCSV(selectedReport, reportData)}
+          >
+            Download CSV
+          </button>
         </div>
       </div>
 
@@ -173,7 +204,7 @@ export function ReportsView() {
         {loading ? (
           <div className="py-20 text-center">
             <div className="w-8 h-8 border-2 border-[#2d5a3f]/20 border-t-[#2d5a3f] rounded-full animate-spin mx-auto mb-3" />
-            <p className="text-xs text-[#5e7063]">Aggregating report from Redis entities...</p>
+            <p className="text-xs text-[#5e7063]">Preparing your report…</p>
           </div>
         ) : !reportData || reportData.length === 0 ? (
           <div className="py-20 text-center text-xs text-[#5e7063]">
@@ -186,13 +217,18 @@ export function ReportsView() {
             {selectedReport === 'farmers-farms' && (
               <div className="space-y-4">
                 {reportData.map((farmer: any) => (
-                  <div key={farmer.id} className="p-3.5 sm:p-4 rounded-xl border border-[#e0e7df] bg-[#f7f9f6] space-y-3">
+                  <div
+                    key={farmer.id}
+                    className="p-3.5 sm:p-4 rounded-xl border border-[#e0e7df] bg-[#f7f9f6] space-y-3"
+                  >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="min-w-0">
                         <span className="inline-block font-mono text-[10px] text-[#2d5a3f] bg-[#eef3ed] px-2 py-0.5 rounded">
                           FARMER #{farmer.id}
                         </span>
-                        <h4 className="text-sm font-bold text-[#1c2720] mt-1 break-words">{farmer.name}</h4>
+                        <h4 className="text-sm font-bold text-[#1c2720] mt-1 break-words">
+                          {farmer.name}
+                        </h4>
                         <p className="text-xs text-[#5e7063] break-words">
                           {farmer.phone} • {farmer.email} • {farmer.address}
                         </p>
@@ -203,9 +239,13 @@ export function ReportsView() {
                     </div>
 
                     <div className="pl-3 sm:pl-4 border-l-2 border-[#87986a] space-y-2">
-                      <p className="text-[11px] font-semibold text-[#5e7063] uppercase">Associated Farms:</p>
+                      <p className="text-[11px] font-semibold text-[#5e7063] uppercase">
+                        Associated Farms:
+                      </p>
                       {!farmer.farms || farmer.farms.length === 0 ? (
-                        <p className="text-xs text-[#87986a] italic">No farms mapped to this farmer yet</p>
+                        <p className="text-xs text-[#87986a] italic">
+                          No farms mapped to this farmer yet
+                        </p>
                       ) : (
                         farmer.farms.map((f: any) => (
                           <div
@@ -214,9 +254,13 @@ export function ReportsView() {
                           >
                             <div className="min-w-0">
                               <span className="font-semibold text-[#1c2720]">{f.name}</span>
-                              <span className="text-[#5e7063] block sm:inline sm:ml-2">Location: {f.location}</span>
+                              <span className="text-[#5e7063] block sm:inline sm:ml-2">
+                                Location: {f.location}
+                              </span>
                             </div>
-                            <span className="font-mono font-medium text-[#2d5a3f] shrink-0">{f.total_area} Acres</span>
+                            <span className="font-mono font-medium text-[#2d5a3f] shrink-0">
+                              {f.total_area} Acres
+                            </span>
                           </div>
                         ))
                       )}
@@ -230,13 +274,18 @@ export function ReportsView() {
             {selectedReport === 'farms-fields' && (
               <div className="space-y-4">
                 {reportData.map((farm: any) => (
-                  <div key={farm.id} className="p-3.5 sm:p-4 rounded-xl border border-[#e0e7df] bg-[#f7f9f6] space-y-3">
+                  <div
+                    key={farm.id}
+                    className="p-3.5 sm:p-4 rounded-xl border border-[#e0e7df] bg-[#f7f9f6] space-y-3"
+                  >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="min-w-0">
                         <span className="inline-block font-mono text-[10px] text-[#2d5a3f] bg-[#eef3ed] px-2 py-0.5 rounded">
                           FARM #{farm.id}
                         </span>
-                        <h4 className="text-sm font-bold text-[#1c2720] mt-1 break-words">{farm.name}</h4>
+                        <h4 className="text-sm font-bold text-[#1c2720] mt-1 break-words">
+                          {farm.name}
+                        </h4>
                         <p className="text-xs text-[#5e7063] break-words">
                           Location: {farm.location} • Total Area: {farm.total_area} Acres
                         </p>
@@ -247,7 +296,9 @@ export function ReportsView() {
                     </div>
 
                     <div className="pl-3 sm:pl-4 border-l-2 border-[#87986a] space-y-2">
-                      <p className="text-[11px] font-semibold text-[#5e7063] uppercase">Cultivated Fields:</p>
+                      <p className="text-[11px] font-semibold text-[#5e7063] uppercase">
+                        Cultivated Fields:
+                      </p>
                       {!farm.fields || farm.fields.length === 0 ? (
                         <p className="text-xs text-[#87986a] italic">No fields demarcated</p>
                       ) : (
@@ -258,9 +309,13 @@ export function ReportsView() {
                           >
                             <div className="min-w-0">
                               <span className="font-semibold text-[#1c2720]">{f.name}</span>
-                              <span className="text-[#5e7063] block sm:inline sm:ml-2">Soil: {f.soil_type || 'Loamy'}</span>
+                              <span className="text-[#5e7063] block sm:inline sm:ml-2">
+                                Soil: {f.soil_type || 'Loamy'}
+                              </span>
                             </div>
-                            <span className="font-mono font-medium text-[#2d5a3f] shrink-0">{f.area} Acres</span>
+                            <span className="font-mono font-medium text-[#2d5a3f] shrink-0">
+                              {f.area} Acres
+                            </span>
                           </div>
                         ))
                       )}
@@ -274,13 +329,18 @@ export function ReportsView() {
             {selectedReport === 'crops-varieties' && (
               <div className="space-y-4">
                 {reportData.map((crop: any) => (
-                  <div key={crop.id} className="p-3.5 sm:p-4 rounded-xl border border-[#e0e7df] bg-[#f7f9f6] space-y-3">
+                  <div
+                    key={crop.id}
+                    className="p-3.5 sm:p-4 rounded-xl border border-[#e0e7df] bg-[#f7f9f6] space-y-3"
+                  >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="min-w-0">
                         <span className="inline-block font-mono text-[10px] text-[#2d5a3f] bg-[#eef3ed] px-2 py-0.5 rounded">
                           CROP #{crop.id}
                         </span>
-                        <h4 className="text-sm font-bold text-[#1c2720] mt-1 break-words">{crop.name}</h4>
+                        <h4 className="text-sm font-bold text-[#1c2720] mt-1 break-words">
+                          {crop.name}
+                        </h4>
                         <p className="text-xs text-[#5e7063] break-words">
                           Category: {crop.category} • Scientific: {crop.scientific_name} • Duration:{' '}
                           {crop.duration_days} days
@@ -292,7 +352,9 @@ export function ReportsView() {
                     </div>
 
                     <div className="pl-3 sm:pl-4 border-l-2 border-[#87986a] space-y-2">
-                      <p className="text-[11px] font-semibold text-[#5e7063] uppercase">Varieties & Expected Yields:</p>
+                      <p className="text-[11px] font-semibold text-[#5e7063] uppercase">
+                        Varieties & Expected Yields:
+                      </p>
                       {!crop.varieties || crop.varieties.length === 0 ? (
                         <p className="text-xs text-[#87986a] italic">No varieties recorded</p>
                       ) : (
@@ -331,7 +393,7 @@ export function ReportsView() {
                   <tbody className="divide-y divide-[#f0f4f0]">
                     {reportData.map((item: any) => {
                       const qty = parseFloat(item.quantity || 0);
-                      const isLow = qty < 100;
+                      const isLow = qty <= Number(item.reorder_level ?? 10);
                       return (
                         <tr key={item.id} className="hover:bg-[#fafcfa]">
                           <td className="py-2.5 px-3 font-mono font-medium">#{item.id}</td>
@@ -360,7 +422,10 @@ export function ReportsView() {
             {selectedReport === 'equipment-maintenance' && (
               <div className="space-y-4">
                 {reportData.map((eq: any) => (
-                  <div key={eq.id} className="p-3.5 sm:p-4 rounded-xl border border-[#e0e7df] bg-[#f7f9f6] space-y-3">
+                  <div
+                    key={eq.id}
+                    className="p-3.5 sm:p-4 rounded-xl border border-[#e0e7df] bg-[#f7f9f6] space-y-3"
+                  >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="min-w-0">
                         <span className="inline-block font-mono text-[10px] text-[#2d5a3f] bg-[#eef3ed] px-2 py-0.5 rounded">
@@ -368,7 +433,8 @@ export function ReportsView() {
                         </span>
                         <h4 className="text-sm font-bold text-[#1c2720] mt-1 break-words">{eq.name}</h4>
                         <p className="text-xs text-[#5e7063] break-words">
-                          Class: {eq.equipment_type} • Status: {eq.status} • Purchased: {eq.purchase_date}
+                          Class: {eq.equipment_type} • Status: {eq.status} • Purchased:{' '}
+                          {eq.purchase_date}
                         </p>
                       </div>
                       <span className="self-start sm:self-auto text-xs font-semibold px-2.5 py-1 rounded-full bg-[#d8e5d6] text-[#21432f] shrink-0">
@@ -377,7 +443,9 @@ export function ReportsView() {
                     </div>
 
                     <div className="pl-3 sm:pl-4 border-l-2 border-[#87986a] space-y-2">
-                      <p className="text-[11px] font-semibold text-[#5e7063] uppercase">Maintenance History:</p>
+                      <p className="text-[11px] font-semibold text-[#5e7063] uppercase">
+                        Maintenance History:
+                      </p>
                       {!eq.maintenance || eq.maintenance.length === 0 ? (
                         <p className="text-xs text-[#87986a] italic">No service records</p>
                       ) : (
@@ -388,7 +456,9 @@ export function ReportsView() {
                           >
                             <div className="min-w-0">
                               <span className="font-semibold text-[#1c2720]">{m.maintenance_type}</span>
-                              <span className="text-[#5e7063] block sm:inline sm:ml-2">Date: {m.maintenance_date}</span>
+                              <span className="text-[#5e7063] block sm:inline sm:ml-2">
+                                Date: {m.maintenance_date}
+                              </span>
                             </div>
                             <div className="text-left sm:text-right shrink-0">
                               <span className="font-bold text-[#1c2720]">₹{m.cost}</span>
@@ -425,12 +495,16 @@ export function ReportsView() {
                         <td className="py-2.5 px-3 font-semibold">{s.customerName}</td>
                         <td className="py-2.5 px-3 text-[#5e7063]">{s.sale_date}</td>
                         <td className="py-2.5 px-3 font-mono font-bold">₹{s.total_amount}</td>
-                        <td className="py-2.5 px-3 font-mono text-emerald-700 font-bold">₹{s.paidTotal}</td>
+                        <td className="py-2.5 px-3 font-mono text-emerald-700 font-bold">
+                          ₹{s.paidTotal}
+                        </td>
                         <td className="py-2.5 px-3 font-mono text-rose-700 font-bold">₹{s.balance}</td>
                         <td className="py-2.5 px-3">
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                              s.balance === 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                              s.balance === 0
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
                             }`}
                           >
                             {s.balance === 0 ? 'Fully Paid' : 'Outstanding'}

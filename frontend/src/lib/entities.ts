@@ -17,7 +17,13 @@ export interface EntityConfig {
   label: string;
   pluralLabel: string;
   description: string;
-  category: 'Land & Ops' | 'Crops & Production' | 'Inventory & Supplies' | 'Workforce & Equipment' | 'Commerce & Sales' | 'Phones & Communication';
+  category:
+    | 'Land & Ops'
+    | 'Crops & Production'
+    | 'Inventory & Supplies'
+    | 'Workforce & Equipment'
+    | 'Commerce & Sales'
+    | 'Phones & Communication';
   idField: string;
   searchFields: string[];
   columns: { key: string; label: string; render?: (val: any) => string }[];
@@ -25,6 +31,77 @@ export interface EntityConfig {
 }
 
 export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
+  expenses: {
+    key: 'expenses',
+    label: 'Expense',
+    pluralLabel: 'Expenses',
+    category: 'Commerce & Sales',
+    idField: 'expense_id',
+    description: 'Record farm expenses in rupees to track cash outflows.',
+    searchFields: ['name', 'category'],
+    columns: [
+      { key: 'date', label: 'Date' },
+      { key: 'name', label: 'Expense' },
+      { key: 'category', label: 'Category' },
+      { key: 'farm_id', label: 'Farm ID' },
+      { key: 'amount', label: 'Amount (₹)' },
+    ],
+    fields: [
+      { name: 'name', label: 'Description', type: 'text', required: true },
+      { name: 'date', label: 'Date paid', type: 'date', required: true },
+      {
+        name: 'farm_id',
+        label: 'Farm',
+        type: 'select',
+        required: true,
+        relation: { entity: 'farms', valueKey: 'id', labelKey: 'name' },
+      },
+      {
+        name: 'category',
+        label: 'Category',
+        type: 'select',
+        required: true,
+        options: ['Inputs', 'Labour', 'Equipment', 'Fuel', 'Utilities', 'Other'].map((value) => ({
+          value,
+          label: value,
+        })),
+      },
+      { name: 'amount', label: 'Amount (₹)', type: 'number', required: true },
+    ],
+  },
+  tasks: {
+    key: 'tasks',
+    label: 'Task',
+    pluralLabel: 'Work schedule',
+    category: 'Workforce & Equipment',
+    idField: 'task_id',
+    description: 'Assign work to farm workers and track due dates.',
+    searchFields: ['name', 'status'],
+    columns: [
+      { key: 'date', label: 'Due date' },
+      { key: 'name', label: 'Task' },
+      { key: 'worker_id', label: 'Worker ID' },
+      { key: 'status', label: 'Progress' },
+    ],
+    fields: [
+      { name: 'name', label: 'Task description', type: 'text', required: true },
+      { name: 'date', label: 'Due date', type: 'date', required: true },
+      {
+        name: 'worker_id',
+        label: 'Worker',
+        type: 'select',
+        required: true,
+        relation: { entity: 'workers', valueKey: 'id', labelKey: 'name' },
+      },
+      {
+        name: 'status',
+        label: 'Progress',
+        type: 'select',
+        required: true,
+        options: ['Planned', 'Started', 'Done'].map((value) => ({ value, label: value })),
+      },
+    ],
+  },
   farmers: {
     key: 'farmers',
     label: 'Farmer',
@@ -41,10 +118,21 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
       { key: 'address', label: 'Address' },
     ],
     fields: [
-      { name: 'name', label: 'Full Name', type: 'text', required: true, placeholder: 'e.g. Ramesh Kumar' },
+      {
+        name: 'name',
+        label: 'Full Name',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Ramesh Kumar',
+      },
       { name: 'phone', label: 'Phone Number', type: 'text', placeholder: 'e.g. 9876543210' },
       { name: 'email', label: 'Email Address', type: 'email', placeholder: 'e.g. ramesh@example.com' },
-      { name: 'address', label: 'Residential Address', type: 'text', placeholder: 'e.g. Kanchipuram, Tamil Nadu' },
+      {
+        name: 'address',
+        label: 'Residential Address',
+        type: 'text',
+        placeholder: 'e.g. Kanchipuram, Tamil Nadu',
+      },
     ],
   },
 
@@ -64,9 +152,21 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
       { key: 'farmer_id', label: 'Farmer ID' },
     ],
     fields: [
-      { name: 'name', label: 'Farm Name', type: 'text', required: true, placeholder: 'e.g. Green Valley Farm' },
+      {
+        name: 'name',
+        label: 'Farm Name',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Green Valley Farm',
+      },
       { name: 'location', label: 'Location / Village', type: 'text', placeholder: 'e.g. Kanchipuram' },
-      { name: 'total_area', label: 'Total Area (Acres)', type: 'number', required: true, placeholder: 'e.g. 25.5' },
+      {
+        name: 'total_area',
+        label: 'Total Area (Acres)',
+        type: 'number',
+        required: true,
+        placeholder: 'e.g. 25.5',
+      },
       {
         name: 'farmer_id',
         label: 'Owner (Farmer)',
@@ -93,7 +193,13 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
       { key: 'soil_type', label: 'Soil Type' },
     ],
     fields: [
-      { name: 'name', label: 'Field Name', type: 'text', required: true, placeholder: 'e.g. North Field' },
+      {
+        name: 'name',
+        label: 'Field Name',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. North Field',
+      },
       {
         name: 'farm_id',
         label: 'Belongs to Farm',
@@ -101,7 +207,13 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
         required: true,
         relation: { entity: 'farms', valueKey: 'id', labelKey: 'name' },
       },
-      { name: 'area', label: 'Field Area (Acres)', type: 'number', required: true, placeholder: 'e.g. 10.5' },
+      {
+        name: 'area',
+        label: 'Field Area (Acres)',
+        type: 'number',
+        required: true,
+        placeholder: 'e.g. 10.5',
+      },
       {
         name: 'soil_type',
         label: 'Soil Type',
@@ -115,7 +227,12 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
           { label: 'Red Soil', value: 'Red Soil' },
         ],
       },
-      { name: 'description', label: 'Plot Notes / Remarks', type: 'text', placeholder: 'e.g. Near the main borewell' },
+      {
+        name: 'description',
+        label: 'Plot Notes / Remarks',
+        type: 'text',
+        placeholder: 'e.g. Near the main borewell',
+      },
     ],
   },
 
@@ -145,12 +262,35 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
         relation: { entity: 'fields', valueKey: 'id', labelKey: 'name' },
       },
       { name: 'ph', label: 'Soil pH (0-14)', type: 'number', required: true, placeholder: 'e.g. 6.5' },
-      { name: 'nitrogen', label: 'Nitrogen Level', type: 'text', required: true, placeholder: 'e.g. Medium or 240 kg/ha' },
-      { name: 'phosphorus', label: 'Phosphorus Level', type: 'text', required: true, placeholder: 'e.g. High or 45 kg/ha' },
-      { name: 'potassium', label: 'Potassium Level', type: 'text', required: true, placeholder: 'e.g. Medium or 180 kg/ha' },
+      {
+        name: 'nitrogen',
+        label: 'Nitrogen Level',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Medium or 240 kg/ha',
+      },
+      {
+        name: 'phosphorus',
+        label: 'Phosphorus Level',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. High or 45 kg/ha',
+      },
+      {
+        name: 'potassium',
+        label: 'Potassium Level',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Medium or 180 kg/ha',
+      },
       { name: 'tested_on', label: 'Sample Date', type: 'date', required: true },
       { name: 'organic_carbon', label: 'Organic Carbon (%)', type: 'text', placeholder: 'e.g. 0.75%' },
-      { name: 'remarks', label: 'Agronomist Remarks', type: 'textarea', placeholder: 'e.g. Ideal for cereal cultivation' },
+      {
+        name: 'remarks',
+        label: 'Agronomist Remarks',
+        type: 'textarea',
+        placeholder: 'e.g. Ideal for cereal cultivation',
+      },
     ],
   },
 
@@ -190,7 +330,12 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
           { label: 'Rainwater Harvesting', value: 'Rainwater' },
         ],
       },
-      { name: 'source_name', label: 'Source Identifier / Name', type: 'text', placeholder: 'e.g. Deep Well #1' },
+      {
+        name: 'source_name',
+        label: 'Source Identifier / Name',
+        type: 'text',
+        placeholder: 'e.g. Deep Well #1',
+      },
       {
         name: 'status',
         label: 'Operational Status',
@@ -276,8 +421,19 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
       { key: 'duration_days', label: 'Duration (Days)' },
     ],
     fields: [
-      { name: 'name', label: 'Crop Common Name', type: 'text', required: true, placeholder: 'e.g. Rice' },
-      { name: 'scientific_name', label: 'Scientific Name', type: 'text', placeholder: 'e.g. Oryza sativa' },
+      {
+        name: 'name',
+        label: 'Crop Common Name',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Rice',
+      },
+      {
+        name: 'scientific_name',
+        label: 'Scientific Name',
+        type: 'text',
+        placeholder: 'e.g. Oryza sativa',
+      },
       {
         name: 'category',
         label: 'Crop Category',
@@ -317,8 +473,19 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
         required: true,
         relation: { entity: 'crops', valueKey: 'id', labelKey: 'name' },
       },
-      { name: 'variety_name', label: 'Variety Name / Cultivar', type: 'text', required: true, placeholder: 'e.g. Ponni' },
-      { name: 'expected_yield_per_acre', label: 'Expected Yield per Acre (kg)', type: 'number', placeholder: 'e.g. 2500' },
+      {
+        name: 'variety_name',
+        label: 'Variety Name / Cultivar',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Ponni',
+      },
+      {
+        name: 'expected_yield_per_acre',
+        label: 'Expected Yield per Acre (kg)',
+        type: 'number',
+        placeholder: 'e.g. 2500',
+      },
     ],
   },
 
@@ -337,10 +504,21 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
       { key: 'end_month', label: 'End Month' },
     ],
     fields: [
-      { name: 'season_name', label: 'Season Name', type: 'text', required: true, placeholder: 'e.g. Kharif 2026' },
+      {
+        name: 'season_name',
+        label: 'Season Name',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Kharif 2026',
+      },
       { name: 'start_month', label: 'Start Month', type: 'text', placeholder: 'e.g. June' },
       { name: 'end_month', label: 'End Month', type: 'text', placeholder: 'e.g. October' },
-      { name: 'description', label: 'Description', type: 'textarea', placeholder: 'e.g. Monsoon cropping cycle' },
+      {
+        name: 'description',
+        label: 'Description',
+        type: 'textarea',
+        placeholder: 'e.g. Monsoon cropping cycle',
+      },
     ],
   },
 
@@ -417,7 +595,8 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
       { key: 'crop_season_id', label: 'Season ID' },
       { key: 'field_id', label: 'Field ID' },
       { key: 'harvest_date', label: 'Harvest Date' },
-      { key: 'quantity', label: 'Quantity' },
+      { key: 'quantity', label: 'Harvested' },
+      { key: 'available', label: 'Unsold' },
       { key: 'unit', label: 'Unit' },
       { key: 'quality', label: 'Quality' },
     ],
@@ -437,7 +616,13 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
         relation: { entity: 'fields', valueKey: 'id', labelKey: 'name' },
       },
       { name: 'harvest_date', label: 'Harvest Date', type: 'date', required: true },
-      { name: 'quantity', label: 'Total Quantity Yielded', type: 'number', required: true, placeholder: 'e.g. 2500' },
+      {
+        name: 'quantity',
+        label: 'Total Quantity Yielded',
+        type: 'number',
+        required: true,
+        placeholder: 'e.g. 2500',
+      },
       {
         name: 'unit',
         label: 'Measurement Unit',
@@ -477,9 +662,20 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
       { key: 'email', label: 'Email' },
     ],
     fields: [
-      { name: 'name', label: 'Supplier / Vendor Name', type: 'text', required: true, placeholder: 'e.g. Agri Supplies Ltd' },
+      {
+        name: 'name',
+        label: 'Supplier / Vendor Name',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Agri Supplies Ltd',
+      },
       { name: 'address', label: 'City / Office Address', type: 'text', placeholder: 'e.g. Chennai' },
-      { name: 'email', label: 'Contact Email', type: 'email', placeholder: 'e.g. sales@agrisupplies.example' },
+      {
+        name: 'email',
+        label: 'Contact Email',
+        type: 'email',
+        placeholder: 'e.g. sales@agrisupplies.example',
+      },
     ],
   },
 
@@ -500,7 +696,13 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
       { key: 'supplier_id', label: 'Supplier ID' },
     ],
     fields: [
-      { name: 'name', label: 'Item Name', type: 'text', required: true, placeholder: 'e.g. Ponni Rice Seeds' },
+      {
+        name: 'name',
+        label: 'Item Name',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Ponni Rice Seeds',
+      },
       {
         name: 'category',
         label: 'Category',
@@ -513,8 +715,21 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
           { label: 'Tool / Consumable', value: 'Tools' },
         ],
       },
-      { name: 'quantity', label: 'In-Stock Quantity', type: 'number', required: true, placeholder: 'e.g. 500' },
-      { name: 'unit', label: 'Measurement Unit', type: 'text', required: true, placeholder: 'e.g. kg, liters, packets' },
+      { name: 'reorder_level', label: 'Low stock threshold', type: 'number', required: true },
+      {
+        name: 'quantity',
+        label: 'In-Stock Quantity',
+        type: 'number',
+        required: true,
+        placeholder: 'e.g. 500',
+      },
+      {
+        name: 'unit',
+        label: 'Measurement Unit',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. kg, liters, packets',
+      },
       {
         name: 'supplier_id',
         label: 'Procured From Supplier',
@@ -562,7 +777,12 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
         type: 'select',
         relation: { entity: 'cropVarieties', valueKey: 'id', labelKey: 'variety_name' },
       },
-      { name: 'germination_rate', label: 'Germination Rate (%)', type: 'number', placeholder: 'e.g. 95' },
+      {
+        name: 'germination_rate',
+        label: 'Germination Rate (%)',
+        type: 'number',
+        placeholder: 'e.g. 95',
+      },
       { name: 'expiry_date', label: 'Batch Expiry Date', type: 'date' },
     ],
   },
@@ -584,7 +804,13 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
       { key: 'potassium_percent', label: 'K %' },
     ],
     fields: [
-      { name: 'name', label: 'Fertilizer Trade Name', type: 'text', required: true, placeholder: 'e.g. NPK Fertilizer 20-20-20' },
+      {
+        name: 'name',
+        label: 'Fertilizer Trade Name',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. NPK Fertilizer 20-20-20',
+      },
       {
         name: 'inventory_item_id',
         label: 'Linked Inventory Item',
@@ -614,7 +840,13 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
       { key: 'target_pest', label: 'Target Pest' },
     ],
     fields: [
-      { name: 'name', label: 'Product Name', type: 'text', required: true, placeholder: 'e.g. Neem-Based Pesticide' },
+      {
+        name: 'name',
+        label: 'Product Name',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Neem-Based Pesticide',
+      },
       {
         name: 'inventory_item_id',
         label: 'Linked Inventory Item',
@@ -633,7 +865,12 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
           { label: 'Herbicide', value: 'Herbicide' },
         ],
       },
-      { name: 'target_pest', label: 'Target Pests / Diseases', type: 'text', placeholder: 'e.g. Aphids, Caterpillars' },
+      {
+        name: 'target_pest',
+        label: 'Target Pests / Diseases',
+        type: 'text',
+        placeholder: 'e.g. Aphids, Caterpillars',
+      },
     ],
   },
 
@@ -653,8 +890,20 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
       { key: 'farm_id', label: 'Farm ID' },
     ],
     fields: [
-      { name: 'name', label: 'Full Name', type: 'text', required: true, placeholder: 'e.g. Suresh Kumar' },
-      { name: 'role', label: 'Designation / Skill', type: 'text', required: true, placeholder: 'e.g. Farm Supervisor' },
+      {
+        name: 'name',
+        label: 'Full Name',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Suresh Kumar',
+      },
+      {
+        name: 'role',
+        label: 'Designation / Skill',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Farm Supervisor',
+      },
       { name: 'salary', label: 'Salary / Monthly Wage', type: 'number', placeholder: 'e.g. 18000' },
       {
         name: 'farm_id',
@@ -722,8 +971,19 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
       { key: 'farm_id', label: 'Farm ID' },
     ],
     fields: [
-      { name: 'name', label: 'Machinery / Tool Name', type: 'text', required: true, placeholder: 'e.g. Tractor 45HP' },
-      { name: 'equipment_type', label: 'Machinery Class', type: 'text', placeholder: 'e.g. Agricultural Machinery' },
+      {
+        name: 'name',
+        label: 'Machinery / Tool Name',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Tractor 45HP',
+      },
+      {
+        name: 'equipment_type',
+        label: 'Machinery Class',
+        type: 'text',
+        placeholder: 'e.g. Agricultural Machinery',
+      },
       { name: 'purchase_date', label: 'Purchase Date', type: 'date' },
       {
         name: 'status',
@@ -771,7 +1031,12 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
         relation: { entity: 'equipment', valueKey: 'id', labelKey: 'name' },
       },
       { name: 'maintenance_date', label: 'Service Date', type: 'date', required: true },
-      { name: 'maintenance_type', label: 'Service Category', type: 'text', placeholder: 'e.g. Routine Service, Oil Change' },
+      {
+        name: 'maintenance_type',
+        label: 'Service Category',
+        type: 'text',
+        placeholder: 'e.g. Routine Service, Oil Change',
+      },
       { name: 'cost', label: 'Incurred Cost (INR)', type: 'number', placeholder: 'e.g. 2500' },
       {
         name: 'status',
@@ -844,7 +1109,13 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
       { key: 'email', label: 'Email' },
     ],
     fields: [
-      { name: 'name', label: 'Customer / Business Name', type: 'text', required: true, placeholder: 'e.g. Ravi Traders' },
+      {
+        name: 'name',
+        label: 'Customer / Business Name',
+        type: 'text',
+        required: true,
+        placeholder: 'e.g. Ravi Traders',
+      },
       { name: 'address', label: 'Location / Address', type: 'text', placeholder: 'e.g. Chennai' },
       { name: 'email', label: 'Contact Email', type: 'email', placeholder: 'e.g. ravi@example.com' },
     ],
@@ -884,10 +1155,28 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
         relation: { entity: 'customers', valueKey: 'id', labelKey: 'name' },
       },
       { name: 'sale_date', label: 'Transaction Date', type: 'date', required: true },
-      { name: 'quantity', label: 'Quantity Sold', type: 'number', required: true, placeholder: 'e.g. 500' },
+      {
+        name: 'quantity',
+        label: 'Quantity Sold',
+        type: 'number',
+        required: true,
+        placeholder: 'e.g. 500',
+      },
       { name: 'unit', label: 'Unit', type: 'text', placeholder: 'kg' },
-      { name: 'unit_price', label: 'Unit Rate (INR)', type: 'number', required: true, placeholder: '35' },
-      { name: 'total_amount', label: 'Invoice Total (INR)', type: 'number', required: true, placeholder: '17500' },
+      {
+        name: 'unit_price',
+        label: 'Unit Rate (INR)',
+        type: 'number',
+        required: true,
+        placeholder: '35',
+      },
+      {
+        name: 'total_amount',
+        label: 'Invoice Total (INR)',
+        type: 'number',
+        required: true,
+        placeholder: '17500',
+      },
       {
         name: 'status',
         label: 'Invoice Status',
@@ -927,7 +1216,13 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
         relation: { entity: 'sales', valueKey: 'id', labelKey: 'id' },
       },
       { name: 'payment_date', label: 'Settlement Date', type: 'date', required: true },
-      { name: 'amount', label: 'Received Amount (INR)', type: 'number', required: true, placeholder: '17500' },
+      {
+        name: 'amount',
+        label: 'Received Amount (INR)',
+        type: 'number',
+        required: true,
+        placeholder: '17500',
+      },
       {
         name: 'payment_method',
         label: 'Payment Mode',
@@ -949,7 +1244,12 @@ export const ENTITY_CONFIGS: Record<string, EntityConfig> = {
           { label: 'Failed', value: 'Failed' },
         ],
       },
-      { name: 'transaction_reference', label: 'Bank Reference / UTR', type: 'text', placeholder: 'e.g. TXN20261013001' },
+      {
+        name: 'transaction_reference',
+        label: 'Bank Reference / UTR',
+        type: 'text',
+        placeholder: 'e.g. TXN20261013001',
+      },
     ],
   },
 };

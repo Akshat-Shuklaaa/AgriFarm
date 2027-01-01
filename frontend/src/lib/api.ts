@@ -1,9 +1,11 @@
 /**
  * Agricultural Farm Management System - API Client
- * Connects frontend directly to the Express + Redis REST backend.
+ * Connects frontend directly to the workspace REST API.
  */
 
-const rawBaseUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api').trim().replace(/\/+$/, '');
+const rawBaseUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api')
+  .trim()
+  .replace(/\/+$/, '');
 const API_BASE_URL = rawBaseUrl.endsWith('/api') ? rawBaseUrl : `${rawBaseUrl}/api`;
 
 export interface ApiResponse<T = any> {
@@ -29,7 +31,11 @@ export interface QueryParams {
 }
 
 class ApiError extends Error {
-  constructor(public message: string, public status: number, public details?: any) {
+  constructor(
+    public message: string,
+    public status: number,
+    public details?: any,
+  ) {
     super(message);
     this.name = 'ApiError';
   }
@@ -97,6 +103,7 @@ export function createEntityApi<T = any>(resourcePath: string) {
     update: (id: string | number, data: Partial<T>) =>
       request<T>(`/${resourcePath}/${id}`, {
         method: 'PUT',
+        headers: { 'X-Record-Version': String((data as any)._version || 1) },
         body: JSON.stringify(data),
       }),
     delete: (id: string | number) =>
@@ -107,8 +114,12 @@ export function createEntityApi<T = any>(resourcePath: string) {
 }
 
 export const api = {
+  tasks: createEntityApi('tasks'),
+  expenses: createEntityApi('expenses'),
+  updates: () => new EventSource(API_BASE_URL + '/updates', { withCredentials: true }),
   // System
-  health: () => request<{ status: string; uptime: string; redis: { connected: boolean; ping: string } }>('/health'),
+  health: () =>
+    request<{ status: string; uptime: string; redis: { connected: boolean; ping: string } }>('/health'),
   dashboardStats: () =>
     request<{
       entityCounts: Record<string, number>;
@@ -122,9 +133,24 @@ export const api = {
     }>('/dashboard/stats'),
 
   // Authentication
+  revision: () => request<string>('/revision'),
+  alerts: () => request<any[]>('/workspace/alerts'),
+  rename: (name: string) => request('/workspace', { method: 'PATCH', body: JSON.stringify({ name }) }),
+  stock: (id: string) => request<any[]>('/workspace/stock/' + id),
+  adjust: (id: string, delta: number, reason: string) =>
+    request('/workspace/stock/' + id, { method: 'PATCH', body: JSON.stringify({ delta, reason }) }),
   auth: {
+    recover: (email: string) =>
+      request('/auth/recover', { method: 'POST', body: JSON.stringify({ email }) }),
+    redeem: (token: string, password: string) =>
+      request<{ email: string }>('/auth/redeem', {
+        method: 'POST',
+        body: JSON.stringify({ token, password }),
+      }),
+    register: (data: { name: string; organization: string; email: string }) =>
+      request('/auth/register', { method: 'POST', body: JSON.stringify(data) }),
     login: (credentials: { email: string; password: string }) =>
-      request<{ user: any; token: string; csrfToken: string }>('/auth/login', {
+      request<{ user: any; csrfToken: string }>('/auth/login', {
         method: 'POST',
         body: JSON.stringify(credentials),
       }),
@@ -137,7 +163,7 @@ export const api = {
   users: {
     getAll: (params?: QueryParams) => request<any[]>(`/users${buildQuery(params)}`),
     getById: (id: string) => request<any>(`/users/${id}`),
-    create: (data: { name: string; email: string; password: string; role?: string }) =>
+    create: (data: { name: string; email: string; role?: string }) =>
       request<any>('/users', {
         method: 'POST',
         body: JSON.stringify(data),
@@ -167,7 +193,8 @@ export const api = {
   },
   farmerPhones: {
     getAll: (params?: QueryParams) => request<any[]>(`/phones/farmer${buildQuery(params)}`),
-    create: (data: any) => request<any>('/phones/farmer', { method: 'POST', body: JSON.stringify(data) }),
+    create: (data: any) =>
+      request<any>('/phones/farmer', { method: 'POST', body: JSON.stringify(data) }),
     delete: (id: string) => request<any>(`/phones/farmer/${id}`, { method: 'DELETE' }),
   },
   farms: {
@@ -188,7 +215,8 @@ export const api = {
   },
   supplierPhones: {
     getAll: (params?: QueryParams) => request<any[]>(`/phones/supplier${buildQuery(params)}`),
-    create: (data: any) => request<any>('/phones/supplier', { method: 'POST', body: JSON.stringify(data) }),
+    create: (data: any) =>
+      request<any>('/phones/supplier', { method: 'POST', body: JSON.stringify(data) }),
     delete: (id: string) => request<any>(`/phones/supplier/${id}`, { method: 'DELETE' }),
   },
   inventory: createEntityApi('inventory'),
@@ -201,7 +229,8 @@ export const api = {
   },
   workerPhones: {
     getAll: (params?: QueryParams) => request<any[]>(`/phones/worker${buildQuery(params)}`),
-    create: (data: any) => request<any>('/phones/worker', { method: 'POST', body: JSON.stringify(data) }),
+    create: (data: any) =>
+      request<any>('/phones/worker', { method: 'POST', body: JSON.stringify(data) }),
     delete: (id: string) => request<any>(`/phones/worker/${id}`, { method: 'DELETE' }),
   },
   attendance: createEntityApi('attendance'),
@@ -217,7 +246,8 @@ export const api = {
   },
   customerPhones: {
     getAll: (params?: QueryParams) => request<any[]>(`/phones/customer${buildQuery(params)}`),
-    create: (data: any) => request<any>('/phones/customer', { method: 'POST', body: JSON.stringify(data) }),
+    create: (data: any) =>
+      request<any>('/phones/customer', { method: 'POST', body: JSON.stringify(data) }),
     delete: (id: string) => request<any>(`/phones/customer/${id}`, { method: 'DELETE' }),
   },
   harvests: createEntityApi('harvests'),
@@ -227,3 +257,33 @@ export const api = {
   },
   payments: createEntityApi('payments'),
 };
+
+export async function allPages(source: { getAll: (q: QueryParams) => Promise<ApiResponse<any[]>> }) {
+  const rows: any[] = [];
+  let page = 1;
+  for (;;) {
+    const result = await source.getAll({ page, limit: 100 });
+    rows.push(...result.data);
+    if (!result.pagination || page >= result.pagination.totalPages || !result.data.length) break;
+    page++;
+  }
+  return { success: true, data: rows };
+}
+export function exportCSV(name: string, rows: Record<string, unknown>[]) {
+  if (!rows.length) return;
+  const keys = Array.from(new Set(rows.flatMap((row) => Object.keys(row))));
+  const quote = (value: unknown) => {
+    let s = typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
+    if (/^\s*[=+@-]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  const csv = [
+    keys.map(quote).join(','),
+    ...rows.map((row) => keys.map((k) => quote(row[k])).join(',')),
+  ].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = name + '.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}

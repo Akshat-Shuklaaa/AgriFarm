@@ -1,13 +1,15 @@
 import { z } from 'zod';
 
 // Pagination & Query Schemas
-export const paginationQuerySchema = z.object({
-  page: z.string().optional().transform((v) => (v ? parseInt(v, 10) : 1)),
-  limit: z.string().optional().transform((v) => (v ? parseInt(v, 10) : 20)),
-  search: z.string().optional(),
-  sortBy: z.string().optional(),
-  sortOrder: z.enum(['asc', 'desc']).optional().default('asc'),
-}).passthrough();
+export const paginationQuerySchema = z
+  .object({
+    page: z.coerce.number().int().positive().max(10000000).default(1),
+    limit: z.coerce.number().int().positive().max(100).default(20),
+    search: z.string().optional(),
+    sortBy: z.string().optional(),
+    sortOrder: z.enum(['asc', 'desc']).optional().default('asc'),
+  })
+  .passthrough();
 
 // Auth & User Management Schemas
 export const authLoginSchema = z.object({
@@ -16,9 +18,9 @@ export const authLoginSchema = z.object({
 });
 
 export const createUserSchema = z.object({
-  name: z.string().min(2, 'Name must be at least 2 characters'),
+  name: z.string().trim().min(2).max(100),
   email: z.string().email('Valid email address is required'),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
+
   role: z.enum(['admin', 'farm_manager', 'inventory_manager', 'worker']).default('worker'),
 });
 
@@ -65,7 +67,10 @@ export const createSoilTestSchema = z.object({
   nitrogen: z.string().or(z.number()).transform(String),
   phosphorus: z.string().or(z.number()).transform(String),
   potassium: z.string().or(z.number()).transform(String),
-  tested_on: z.string().optional().default(() => new Date().toISOString().split('T')[0]),
+  tested_on: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString().split('T')[0]),
   organic_carbon: z.string().optional().default(''),
   remarks: z.string().optional().default(''),
 });
@@ -87,7 +92,10 @@ export const createIrrigationSchema = z.object({
   water_source_id: z.string().min(1),
   method: z.string().optional().default('drip'),
   frequency: z.string().optional().default('daily'),
-  irrigation_date: z.string().optional().default(() => new Date().toISOString().split('T')[0]),
+  irrigation_date: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString().split('T')[0]),
   duration: z.string().optional().default(''),
   water_used: z.string().optional().default(''),
 });
@@ -128,7 +136,12 @@ export const createCropSeasonSchema = z.object({
   season_id: z.string().min(1),
   farm_id: z.string().min(1),
   field_id: z.string().min(1),
-  year: z.string().or(z.number()).transform(String).optional().default(() => new Date().getFullYear().toString()),
+  year: z
+    .string()
+    .or(z.number())
+    .transform(String)
+    .optional()
+    .default(() => new Date().getFullYear().toString()),
   status: z.string().optional().default('in_progress'),
   season_name: z.string().optional().default(''),
   start_date: z.string().optional().default(''),
@@ -140,8 +153,11 @@ export const updateCropSeasonSchema = createCropSeasonSchema.partial();
 export const createHarvestSchema = z.object({
   crop_season_id: z.string().min(1),
   field_id: z.string().min(1),
-  harvest_date: z.string().optional().default(() => new Date().toISOString().split('T')[0]),
-  quantity: z.string().or(z.number()).transform(String),
+  harvest_date: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString().split('T')[0]),
+  quantity: z.coerce.number().finite().nonnegative().transform(String),
   unit: z.string().optional().default('kg'),
   quality: z.string().optional().default('Grade A'),
 });
@@ -183,13 +199,16 @@ export const updatePesticideSchema = createPesticideSchema.partial();
 
 // 15. Inventory Item Schema
 export const createInventoryItemSchema = z.object({
+  reorder_level: z.coerce.number().finite().nonnegative().transform(String).optional().default(10),
   name: z.string().min(1),
   category: z.string().min(1),
-  quantity: z.string().or(z.number()).transform(String),
+  quantity: z.coerce.number().finite().nonnegative().transform(String),
   unit: z.string().min(1),
   supplier_id: z.string().min(1),
 });
-export const updateInventoryItemSchema = createInventoryItemSchema.partial();
+export const updateInventoryItemSchema = createInventoryItemSchema
+  .omit({ unit: true, quantity: true })
+  .partial();
 
 // 16. Supplier Schema
 export const createSupplierSchema = z.object({
@@ -217,7 +236,10 @@ export const updateWorkerSchema = createWorkerSchema.partial();
 // 18. Attendance Schema
 export const createAttendanceSchema = z.object({
   worker_id: z.string().min(1),
-  attendance_date: z.string().optional().default(() => new Date().toISOString().split('T')[0]),
+  attendance_date: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString().split('T')[0]),
   status: z.string().optional().default('present'),
   hours_worked: z.string().or(z.number()).transform(String).optional().default('8'),
 });
@@ -237,7 +259,10 @@ export const updateEquipmentSchema = createEquipmentSchema.partial();
 // 20. Maintenance Schema
 export const createMaintenanceSchema = z.object({
   equipment_id: z.string().min(1),
-  maintenance_date: z.string().optional().default(() => new Date().toISOString().split('T')[0]),
+  maintenance_date: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString().split('T')[0]),
   maintenance_type: z.string().optional().default('routine'),
   cost: z.string().or(z.number()).transform(String).optional().default('0'),
   status: z.string().optional().default('completed'),
@@ -249,7 +274,10 @@ export const updateMaintenanceSchema = createMaintenanceSchema.partial();
 export const createWorkerEquipmentSchema = z.object({
   worker_id: z.string().min(1),
   equipment_id: z.string().min(1),
-  assigned_on: z.string().optional().default(() => new Date().toISOString().split('T')[0]),
+  assigned_on: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString().split('T')[0]),
   status: z.string().optional().default('active'),
 });
 export const updateWorkerEquipmentSchema = createWorkerEquipmentSchema.partial();
@@ -268,22 +296,38 @@ export const updateCustomerSchema = createCustomerSchema.partial();
 export const createSaleSchema = z.object({
   harvest_id: z.string().min(1),
   customer_id: z.string().min(1),
-  sale_date: z.string().optional().default(() => new Date().toISOString().split('T')[0]),
-  quantity: z.string().or(z.number()).transform(String),
+  sale_date: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString().split('T')[0]),
+  quantity: z.coerce.number().finite().nonnegative().transform(String),
   unit: z.string().optional().default('kg'),
-  unit_price: z.string().or(z.number()).transform(String),
-  total_amount: z.string().or(z.number()).transform(String),
-  status: z.string().optional().default('completed'),
+  unit_price: z.coerce.number().finite().nonnegative().multipleOf(0.01).transform(String),
+  total_amount: z.coerce.number().finite().nonnegative().transform(String),
+  status: z
+    .string()
+    .toLowerCase()
+    .pipe(z.enum(['pending', 'completed', 'cancelled']))
+    .optional()
+    .default('completed'),
 });
 export const updateSaleSchema = createSaleSchema.partial();
 
 // 24. Payment Schema
 export const createPaymentSchema = z.object({
   sale_id: z.string().min(1),
-  payment_date: z.string().optional().default(() => new Date().toISOString().split('T')[0]),
-  amount: z.string().or(z.number()).transform(String),
+  payment_date: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString().split('T')[0]),
+  amount: z.coerce.number().finite().positive().multipleOf(0.01).transform(String),
   payment_method: z.string().optional().default('cash'),
-  payment_status: z.string().optional().default('completed'),
+  payment_status: z
+    .string()
+    .toLowerCase()
+    .pipe(z.enum(['pending', 'completed', 'paid', 'failed']))
+    .optional()
+    .default('completed'),
   transaction_reference: z.string().optional().default(''),
 });
 export const updatePaymentSchema = createPaymentSchema.partial();

@@ -1,0 +1,47 @@
+name: Workspace checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: localtest
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --prefix backend && npm ci --prefix frontend
+      - run: npm run typecheck
+      - name: Exercise PostgreSQL, Redis and the HTTP API
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://postgres:localtest@localhost/postgres
+          NODE_ENV: test
+          REDIS_URL: redis://localhost:6379
+        run: |
+          node migrate.mjs
+          psql "$DATABASE_URL" -c "ALTER ROLE agrifarm_api LOGIN PASSWORD 'localonly'"
+          DATABASE_URL=postgresql://agrifarm_api:localonly@localhost/postgres node dist/server.js &
+          trap 'kill $!' EXIT
+          curl -fsS --retry 10 --retry-connrefused http://localhost:4000/health
+          npm run test:auth
+      - name: Verify restore and workspace isolation
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://postgres:localtest@localhost/postgres
+          RESTORE_DATABASE_URL: postgresql://postgres:localtest@localhost/rehearsal
+          LEGACY_REDIS_URL: redis://localhost:6379/11
+        run: |
+          psql "$DATABASE_URL" -c "CREATE DATABASE rehearsal"
+          node recovery.test.mjs

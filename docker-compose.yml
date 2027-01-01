@@ -1,29 +1,53 @@
-version: '3.8'
 
 services:
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:4000/api
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [app-network]
+    depends_on: [backend]
+
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     environment:
       - NODE_ENV=development
       - PORT=4000
       - REDIS_URL=redis://redis-db:6379
       - CORS_ORIGINS=http://localhost:3000
-      - JWT_SECRET=dev-secret-change-in-production
+      - DATABASE_URL=postgres://agrifarm:localdev@postgres/agrifarm
     depends_on:
+      postgres:
+        condition: service_healthy
       redis-db:
         condition: service_healthy
     restart: unless-stopped
     networks:
       - app-network
 
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: agrifarm
+      POSTGRES_PASSWORD: localdev
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./backend/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agrifarm -h localhost"]
+      interval: 5s
+      retries: 15
+    networks: [app-network]
+
   redis-db:
-    image: redis:latest
+    image: redis:7-alpine
     ports:
-      - "6380:6379"  # Use 6380 on host to avoid conflict with existing redis container on 6379
+      - "127.0.0.1:6380:6379"  # Use 6380 on host to avoid conflict with existing redis container on 6379
     volumes:
       - redis-data:/data
     command: redis-server --appendonly yes --save 60 1 --save 300 100
@@ -37,6 +61,7 @@ services:
       - app-network
 
 volumes:
+  pg-data:
   redis-data:
     driver: local
 

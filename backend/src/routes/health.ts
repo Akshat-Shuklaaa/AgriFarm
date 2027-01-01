@@ -1,3 +1,4 @@
+import {pool} from '../db';
 import { Router, Request, Response } from 'express';
 import { redis } from '../config/redis';
 import { sendSuccess, sendError } from '../utils/response';
@@ -7,7 +8,7 @@ const router = Router();
 router.get('/', async (req: Request, res: Response) => {
   try {
     const ping = await redis.ping();
-    const info = await redis.info('server');
+    await pool.query('SELECT id FROM organizations LIMIT 0');
     const uptimeSec = process.uptime();
 
     return sendSuccess(res, {
@@ -20,7 +21,7 @@ router.get('/', async (req: Request, res: Response) => {
       },
     });
   } catch (error: any) {
-    return sendError(res, `Health check failed: ${error.message}`, 503);
+    return sendError(res, 'Service unavailable', 503);
   }
 });
 

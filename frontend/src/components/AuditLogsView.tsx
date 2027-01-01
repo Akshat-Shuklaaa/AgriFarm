@@ -98,7 +98,7 @@ export function AuditLogsView() {
         {loading ? (
           <div className="p-12 text-center">
             <div className="w-8 h-8 border-2 border-[#2d5a3f]/20 border-t-[#2d5a3f] rounded-full animate-spin mx-auto mb-3" />
-            <p className="text-xs text-[#5e7063]">Fetching audit trail from Redis sorted set...</p>
+            <p className="text-xs text-[#5e7063]">Loading activity…</p>
           </div>
         ) : error ? (
           <div className="p-8 text-center text-rose-600 text-xs">

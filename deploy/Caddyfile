@@ -1,0 +1,16 @@
+{$DOMAIN} {
+ header {
+  -Server
+  X-Content-Type-Options nosniff
+  X-Frame-Options DENY
+  Referrer-Policy no-referrer
+  Strict-Transport-Security "max-age=31536000"
+  Permissions-Policy "camera=(), microphone=(), geolocation=()"
+ }
+ handle /api/* {
+  reverse_proxy backend:4000
+ }
+ handle {
+  reverse_proxy web:3000
+ }
+}
